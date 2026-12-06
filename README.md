@@ -1,4 +1,4 @@
-# Projet BigData — Suivi vols temps réel et prédiction retards
+# SkyPulse — Suivi vols temps réel et prédiction retards
 
 Projet académique EMSI — Processus Décisionnel BigData.
 
