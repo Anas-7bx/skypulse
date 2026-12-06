@@ -1,8 +1,27 @@
+# Environnement Python
 venv/
-data/raw/
-data/bronze/
-.env
 __pycache__/
 *.pyc
+.ipynb_checkpoints/
+
+# Secrets
+.env
+
+# Données (jamais dans Git)
+data/
+*.zip
+*.parquet
+
+# Spark / Delta
+spark-warehouse/
+metastore_db/
+derby.log
+
+# MLflow et modèles
+mlflow/mlruns/
+mlruns/
+models/
+
+# Divers
 *.log
 .DS_Store
