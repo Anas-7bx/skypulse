@@ -156,4 +156,35 @@ Une valeur manquante peut être **accidentelle** (la donnée existait mais a ét
 | 11 | Cible `DepDel15` : 20,3 % de positifs | Métriques AUC / F1, rééquilibrage `classWeight` | K, L |
 | 12 | Le taux de retard monte de 7,7 % (5 h) à 31,8 % (20 h) | Features d'effet cascade par `Tail_Number` | H |
 
+## Table Silver `bts_flights` (étape E)
+
+| Élément | Valeur |
+|---|---|
+| Emplacement | `s3a://lakehouse/silver/bts_flights` (Delta Lake), partitionnée par `Year` et `Month` |
+| Produite par | `spark_jobs/bronze_to_silver_bts.py` |
+| Volume | **13 891 322 vols**, **53 colonnes** |
+| Lignes supprimées | 35 638 (0,26 %), toutes sans `Tail_Number`. Aucun doublon, aucun vol hors période |
+| Clé | `FlightDate`, `Flight_Number_Reporting_Airline`, `Reporting_Airline`, `Origin` |
+
+**Ce qui change par rapport au Bronze :**
+
+| Colonne | Changement |
+|---|---|
+| `FlightDate` | Type `date` |
+| `CRSDepTime`, `CRSArrTime` | `timestamp` (date + heure), au lieu de `hhmm`. L'arrivée tient compte des vols de nuit et des fuseaux horaires |
+| Retards, durées, indicateurs, distance | `int` |
+| 5 causes de retard | Vide remplacé par `0` |
+| `Flights` | Supprimée |
+| `Weekend` | **Nouvelle**, booléen : samedi ou dimanche |
+| `TimeOfDay` | **Nouvelle**, selon l'heure de départ prévue : `Morning` (5 h-11 h 59), `Afternoon` (12 h-16 h 59), `Evening` (17 h-20 h 59), `Night` (21 h-4 h 59) |
+| `IsHoliday` | **Nouvelle**, booléen : jour férié fédéral américain (date réelle ou observée) |
+
+**À savoir pour utiliser la table :**
+- Les heures restent **locales à chaque aéroport**. Ne pas calculer `CRSArrTime - CRSDepTime` pour obtenir une durée : utiliser `CRSElapsedTime`.
+- Lire la table avec `build_spark()` de `spark_jobs/common.py`, qui fixe le fuseau de Spark à UTC. Avec un autre fuseau, les heures affichées seraient décalées.
+- `DepTime`, `ArrTime`, `WheelsOff` et `WheelsOn` restent des entiers `hhmm`.
+- Les vols annulés sont conservés (148 620) pour les KPI. Les exclure pour le ML avec `Cancelled = 0`.
+
+---
+
 **Écart avec le cahier des charges :** le cahier annonce 45 colonnes, mais le Bronze en contient **51**. Les 6 colonnes en plus sont conservées en Bronze, où les données restent brutes. Le choix des colonnes retenues se fera en Silver (étape E).
