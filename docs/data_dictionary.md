@@ -165,6 +165,7 @@ Une valeur manquante peut être **accidentelle** (la donnée existait mais a ét
 | Volume | **13 891 322 vols**, **53 colonnes** |
 | Lignes supprimées | 35 638 (0,26 %), toutes sans `Tail_Number`. Aucun doublon, aucun vol hors période |
 | Clé | `FlightDate`, `Flight_Number_Reporting_Airline`, `Reporting_Airline`, `Origin` |
+| Contrôle qualité | `scripts/validate_silver.py` : 12 règles Great Expectations, toutes validées. Rapport dans `great_expectations/uncommitted/data_docs/` |
 
 **Ce qui change par rapport au Bronze :**
 
