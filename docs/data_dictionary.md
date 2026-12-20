@@ -188,4 +188,39 @@ Une valeur manquante peut être **accidentelle** (la donnée existait mais a ét
 
 ---
 
+## Table Gold `features_ml` (étape H)
+
+| Élément | Valeur |
+|---|---|
+| Emplacement | `gold/features_ml` (Delta Lake), partitionnée par `Year` |
+| Produite par | `spark_jobs/silver_to_gold_features.py` |
+| Volume | **13 727 115 vols**, **28 colonnes**, aucune valeur vide dans les features |
+| Cible | `DepDel15` (20,6 % de retards) |
+| Vols retirés | Annulés, vols du 2023-01-01 (aucun historique), durées prévues négatives ou vides |
+
+**Règle contre la fuite de données :** la prédiction se fait à T = **1 h avant le départ prévu**. Chaque feature n'utilise que ce qui est connu à T. Les heures sont converties en UTC pour comparer les aéroports.
+
+| Feature | Description |
+|---|---|
+| `carrier_delay_rate_30d`, `route_delay_rate_30d`, `origin_delay_rate_30d`, `dest_delay_rate_30d` | Taux de retard sur les 30 jours **précédents** (jour même exclu). Lissé vers le taux global quand il y a peu de vols |
+| `origin_delay_rate_3h`, `carrier_delay_rate_3h` | Taux de retard récent à l'aéroport / de la compagnie : vols prévus entre 3 h et 15 min avant T |
+| `origin_hourly_load` | Nombre de vols prévus au départ du même aéroport, à ± 1 h |
+| `previous_flight_delay` | Retard du vol précédent du même avion, tel que connu à T (de -60 à 360 min). `0` si aucun vol dans les 24 h |
+| `tail_cumulative_delay_today` | Somme des retards connus de l'avion depuis le début de la journée (max. 720 min) |
+| `tail_flights_today` | Nombre de vols déjà programmés pour l'avion ce jour-là, hors annulés (max. 12) |
+| `turnaround_min` | Escale prévue entre l'arrivée du vol précédent et ce départ (de -60 à 1 440 min) |
+| `dep_minute_of_day` | Heure de départ prévue, en minutes depuis minuit |
+
+Les autres colonnes viennent de Silver. `FlightDate`, `CRSDepTime`, `Tail_Number` et `Flight_Number_Reporting_Airline` servent à identifier le vol et ne sont pas données au modèle.
+
+**Jeux de données ML (étape K)**, découpés dans l'ordre du temps :
+
+| Table | Période | Vols | Retards |
+|---|---|---|---|
+| `gold/ml_train` | 2023-01-02 → 2024-08-31 | 11 379 574 | 21,5 % |
+| `gold/ml_val` | 2024-09-01 → 2024-10-31 | 1 188 336 | 14,3 % |
+| `gold/ml_test` | 2024-11-01 → 2024-12-31 | 1 159 205 | 18,1 % |
+
+---
+
 **Écart avec le cahier des charges :** le cahier annonce 45 colonnes, mais le Bronze en contient **51**. Les 6 colonnes en plus sont conservées en Bronze, où les données restent brutes. Le choix des colonnes retenues se fera en Silver (étape E).
