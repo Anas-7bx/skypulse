@@ -221,6 +221,22 @@ Les autres colonnes viennent de Silver. `FlightDate`, `CRSDepTime`, `Tail_Number
 | `gold/ml_val` | 2024-09-01 → 2024-10-31 | 1 188 336 | 14,3 % |
 | `gold/ml_test` | 2024-11-01 → 2024-12-31 | 1 159 205 | 18,1 % |
 
+## Tables Gold KPI (étape I)
+
+Produites par `spark_jobs/silver_to_gold_kpi.py` pour le dashboard Superset. Elles sont testées en SQL dans `notebooks/sql_tests.ipynb`, et leurs totaux sont égaux à ceux de Silver.
+
+Indicateurs communs : `vols` (programmés, annulés compris), `vols_operes` (non annulés), `vols_retard` (vols opérés avec `DepDel15 = 1`), `taux_retard` (`vols_retard / vols_operes`), `retard_moyen_min` (retard moyen au départ des vols opérés, avances comptées 0), `annulations`, `taux_annulation`.
+
+| Table | Grain | Lignes | Colonnes en plus |
+|---|---|---|---|
+| `kpi_carrier_monthly` | compagnie × mois | 360 | `carrier_name` |
+| `kpi_airport_monthly` | aéroport de départ × mois | 8 091 | `airport_name`, `city`, `state`, `latitude`, `longitude` (pour la carte) |
+| `kpi_route_monthly` | origine × destination × mois | 137 228 | `route` (ex. `DFW-SFO`) |
+| `kpi_daily` | jour | 731 | `DayOfWeek`, `taux_retard_7j` et `vols_7j` (moyennes sur 7 jours glissants) |
+| `kpi_delay_causes` | compagnie × mois × cause | 1 800 | `vols_retard_arrivee`, `cause_code`, `cause`, `minutes`, `part` (part des minutes de la compagnie ce mois-là) |
+
+Pour regrouper plusieurs lignes, il faut recalculer le taux à partir des sommes (`sum(vols_retard) / sum(vols_operes)`), pas faire la moyenne des taux : une moyenne donnerait le même poids à un petit et à un gros mois.
+
 ## Tables Gold de prédiction (étape N)
 
 Le script `spark_jobs/predict_upcoming_flights.py` utilise le modèle `vols_delay_predictor@staging` du registre MLflow. Il prédit les vols qui partent dans l'heure suivant `--maintenant`. Relancé à la même heure, il remplace le lot sans créer de doublon.
