@@ -10,6 +10,7 @@ Great Expectations 1.x n'a plus de ligne de commande : ce script remplace
 
 Usage : python scripts/validate_silver.py
 """
+import json
 import os
 import sys
 from pathlib import Path
@@ -51,20 +52,36 @@ def regles() -> list:
     ]
 
 
+def a_jour(context) -> bool:
+    """Vrai si la suite enregistrée contient déjà exactement les règles de regles()."""
+    def contenu(expectations):
+        return sorted(json.dumps(e.configuration.to_json_dict() | {"id": None}, sort_keys=True)
+                      for e in expectations)
+
+    noms = {s.name for s in context.suites.all()}, {c.name for c in context.checkpoints.all()}
+    return (SUITE in noms[0] and CHECKPOINT in noms[1]
+            and contenu(context.suites.get(SUITE).expectations) == contenu(regles()))
+
+
 def valider(df, gx_dir: Path = GX_DIR):
     """Lance le checkpoint sur df. Renvoie (résultat, contexte)."""
     context = gx.get_context(mode="file", context_root_dir=str(gx_dir))
+    # Réutiliser la configuration existante évite de générer de nouveaux identifiants
+    # (et donc de faux changements dans Git) à chaque lancement.
+    checkpoint = context.checkpoints.get(CHECKPOINT) if a_jour(context) else configurer(context)
+    return checkpoint.run(batch_parameters={"dataframe": df}), context
 
+
+def configurer(context) -> gx.Checkpoint:
     source = context.data_sources.add_or_update_spark("silver", persist=False)
     batch = source.add_dataframe_asset("bts_flights").add_batch_definition_whole_dataframe("table_complete")
 
     suite = context.suites.add_or_update(gx.ExpectationSuite(name=SUITE, expectations=regles()))
     validation = context.validation_definitions.add_or_update(
         gx.ValidationDefinition(name="silver_bts_validation", data=batch, suite=suite))
-    checkpoint = context.checkpoints.add_or_update(
+    return context.checkpoints.add_or_update(
         gx.Checkpoint(name=CHECKPOINT, validation_definitions=[validation],
                       actions=[gx.checkpoint.UpdateDataDocsAction(name="data_docs")]))
-    return checkpoint.run(batch_parameters={"dataframe": df}), context
 
 
 def afficher(resultat) -> None:

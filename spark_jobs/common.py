@@ -40,7 +40,7 @@ def build_spark(app_name: str) -> SparkSession:
         .config("spark.driver.memory", os.getenv("SPARK_DRIVER_MEMORY", "2g"))
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-        .config("spark.sql.shuffle.partitions", "8")
+        .config("spark.sql.shuffle.partitions", os.getenv("SPARK_SHUFFLE_PARTITIONS", "8"))
         .config("spark.ui.showConsoleProgress", "false")
         # Les heures BTS sont locales à chaque aéroport : en UTC, Spark les garde telles
         # quelles, sans les décaler selon le fuseau horaire du PC.

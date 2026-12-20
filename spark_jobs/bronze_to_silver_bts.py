@@ -21,6 +21,7 @@ import time
 from pandas.tseries.holiday import USFederalHolidayCalendar
 
 from common import build_spark, lake_path
+from schemas import SILVER_BTS_FLIGHTS, verifier_schema
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
@@ -134,7 +135,8 @@ def traiter_mois(spark, mois: str, cible: str) -> dict:
         compte(rejet).alias("rejets"),
     ).first().asDict()
 
-    (transformer(brut.where(~rejet).dropDuplicates(CLE))
+    propre = transformer(brut.where(~rejet).dropDuplicates(CLE))
+    (verifier_schema(propre, SILVER_BTS_FLIGHTS)
      .coalesce(1)
      .write.format("delta").mode("overwrite")
      .option("replaceWhere", f"Year = {annee} AND Month = {num}")
