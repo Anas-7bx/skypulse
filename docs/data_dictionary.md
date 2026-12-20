@@ -221,6 +221,34 @@ Les autres colonnes viennent de Silver. `FlightDate`, `CRSDepTime`, `Tail_Number
 | `gold/ml_val` | 2024-09-01 → 2024-10-31 | 1 188 336 | 14,3 % |
 | `gold/ml_test` | 2024-11-01 → 2024-12-31 | 1 159 205 | 18,1 % |
 
+## Tables Gold de prédiction (étape N)
+
+Le script `spark_jobs/predict_upcoming_flights.py` utilise le modèle `vols_delay_predictor@staging` du registre MLflow. Il prédit les vols qui partent dans l'heure suivant `--maintenant`. Relancé à la même heure, il remplace le lot sans créer de doublon.
+
+**`gold/predictions_live`** (partitionnée par `prediction_date`) : une ligne par vol prédit.
+
+| Colonne | Description |
+|---|---|
+| `flight_id` | `FlightDate_Compagnie_NuméroVol_Origine` |
+| `prediction_time`, `prediction_date` | Heure UTC du lot de prédiction |
+| `FlightDate`, `CRSDepTime`, `Reporting_Airline`, `Flight_Number_Reporting_Airline`, `Tail_Number`, `Origin`, `Dest` | Identification du vol (heure locale de l'aéroport) |
+| `predicted_delay_proba` | Probabilité de retard ≥ 15 min donnée par le modèle |
+| `predicted_label` | 1 si la probabilité atteint le seuil choisi sur la validation (0,61) |
+| `actual_DepDel15` | Retard réel, pour suivre la performance en continu |
+| `model_version` | Version du modèle dans le registre |
+
+**`gold/drift_metrics`** (partitionnée par `prediction_date`) : PSI de chaque feature sur les vols des 7 jours précédents, comparé à l'entraînement.
+
+| Colonne | Description |
+|---|---|
+| `prediction_time`, `prediction_date` | Lot concerné |
+| `feature` | Nom de la feature |
+| `type` | `rapide`, ou `lente` pour les taux sur 30 jours et la température : presque constants sur une semaine, leur PSI dépasse 0,25 même sur une semaine d'entraînement, donc ils n'ont pas d'alerte |
+| `psi` | < 0,1 stable, 0,1–0,25 à surveiller, > 0,25 dérive importante |
+| `alerte` | PSI > 0,25 sur une feature rapide |
+
+Les variables de calendrier (heure, jour, mois, week-end, férié) ne sont pas suivies, car leur distribution change par construction.
+
 ---
 
 **Écart avec le cahier des charges :** le cahier annonce 45 colonnes, mais le Bronze en contient **51**. Les 6 colonnes en plus sont conservées en Bronze, où les données restent brutes. Le choix des colonnes retenues se fera en Silver (étape E).
