@@ -2,6 +2,27 @@ name: skypulse
 
 services:
 
+  # Stockage objet compatible S3 (Bronze / Silver / Gold).
+  # minio/minio n'est plus distribué sur Docker Hub : pgsty/minio est une build
+  # communautaire du même serveur (licence AGPLv3).
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: skypulse-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:9000:9000"   # API S3 (Spark, Python)
+      - "127.0.0.1:9001:9001"   # Console web
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?a definir dans .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?a definir dans .env}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   kafka:
     image: apache/kafka:3.7.0
     container_name: kafka
@@ -70,3 +91,4 @@ services:
 
 volumes:
   kafka_data:
+  minio_data:

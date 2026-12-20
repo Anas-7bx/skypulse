@@ -1,0 +1,22 @@
+{
+  "data": {
+    "asset": {
+      "id": "66a570fb-6cc8-4840-9bc0-158e44b6c8ff",
+      "name": "bts_flights"
+    },
+    "batch_definition": {
+      "id": "e74cd10d-8867-4fc2-a621-5e397b4542c7",
+      "name": "table_complete"
+    },
+    "datasource": {
+      "id": "17718f0f-2200-4f3f-ad2b-f4ec465813e8",
+      "name": "silver"
+    }
+  },
+  "id": "d2c38fcd-0721-4289-8cb3-5e8e009330bf",
+  "name": "silver_bts_validation",
+  "suite": {
+    "id": "7b0f4191-5b49-42aa-ab03-6cd826515106",
+    "name": "bts_silver_suite"
+  }
+}

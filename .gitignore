@@ -18,7 +18,8 @@ metastore_db/
 derby.log
 
 # MLflow et modèles
-mlflow/mlruns/
+mlflow/
+mlartifacts/
 mlruns/
 models/
 
