@@ -268,3 +268,38 @@ Les variables de calendrier (heure, jour, mois, week-end, férié) ne sont pas s
 ---
 
 **Écart avec le cahier des charges :** le cahier annonce 45 colonnes, mais le Bronze en contient **51**. Les 6 colonnes en plus sont conservées en Bronze, où les données restent brutes. Le choix des colonnes retenues se fera en Silver (étape E).
+
+---
+
+## Flux temps réel OpenSky (étape G)
+
+Chaîne : `scripts/ingest_opensky.py` (API REST OpenSky `/states/all`, toutes les 90 s sur les États-Unis) → topic Kafka `opensky-states` (3 partitions, clé = `icao24`, messages gardés 7 jours) → `spark_jobs/bronze_to_silver_opensky.py` (Spark Structured Streaming, un lot toutes les 30 s).
+
+**`bronze/opensky`** (partitionnée par `ingest_date`) : le message brut, sans aucune transformation.
+
+| Colonne | Description |
+|---|---|
+| `key` | `icao24` de l'avion (clé Kafka) |
+| `value` | Message JSON envoyé par le producer |
+| `kafka_partition`, `kafka_offset` | Position du message dans Kafka (unique : sert à vérifier l'absence de doublon) |
+| `kafka_timestamp`, `ingest_time`, `ingest_date` | Heure d'arrivée dans Kafka, puis de l'écriture dans Bronze |
+
+**`silver/opensky_states`** (partitionnée par `snapshot_date`) : une ligne par avion et par instantané OpenSky, sans position manquante.
+
+| Colonne | Description |
+|---|---|
+| `icao24` | Identifiant unique de l'avion (adresse du transpondeur) |
+| `callsign` | Indicatif radio, ex. `SWA2209` |
+| `airline_icao`, `Reporting_Airline`, `flight_number` | Compagnie (code OACI à 3 lettres, puis code IATA des 15 compagnies BTS) et numéro de vol, déduits de l'indicatif. Vide pour les avions privés (indicatif = immatriculation, ex. `N23675`) |
+| `origin_country` | Pays d'immatriculation |
+| `latitude`, `longitude` | Position (degrés) |
+| `baro_altitude_m`, `geo_altitude_m` | Altitude barométrique et géométrique (m) |
+| `on_ground` | Avion au sol |
+| `velocity_ms`, `true_track`, `vertical_rate_ms` | Vitesse sol (m/s), cap (degrés), vitesse verticale (m/s) |
+| `squawk`, `spi`, `position_source`, `category` | Code transpondeur, signal spécial, source de la position (0 = ADS-B), catégorie d'appareil |
+| `position_time`, `last_contact` | Dernière position reçue, dernier message reçu (UTC) |
+| `snapshot_time`, `snapshot_date` | Instant de l'état renvoyé par OpenSky (UTC) |
+| `ingested_at` | Réception par le producer |
+| `kafka_partition`, `kafka_offset` | Lien vers le message Bronze |
+
+`Reporting_Airline` et `flight_number` permettront de relier un avion en vol à un vol BTS et à sa prédiction : c'est la réconciliation des voies batch et temps réel de l'architecture Lambda.
