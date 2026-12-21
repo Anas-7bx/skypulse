@@ -5,7 +5,8 @@ Toutes les 30 secondes, Spark lit les nouveaux messages de Kafka et écrit :
   - bronze/opensky : le message JSON brut, tel que reçu, avec sa position dans Kafka
     (partition, offset) : on peut toujours tout recalculer à partir de là ;
   - silver/opensky_states : les mêmes données typées et nettoyées (positions absentes retirées,
-    horodatages en timestamp, compagnie déduite de l'indicatif : « AAL123 » -> AA, vol 123).
+    horodatages en timestamp, compagnie déduite de l'indicatif : « AAL123 » -> AA, vol 123) ;
+    avions privés pseudonymisés (RGPD, voir docs/rgpd.md).
 
 Le checkpoint retient les offsets Kafka déjà traités : après un arrêt, le job reprend là où il
 s'était arrêté. Chaque lot est écrit avec son numéro (txnAppId / txnVersion) : si un lot est
@@ -14,13 +15,21 @@ rejoué après une panne, Delta l'ignore, donc pas de doublon.
 Usage :
   python spark_jobs/bronze_to_silver_opensky.py            # en continu, un lot toutes les 30 s
   python spark_jobs/bronze_to_silver_opensky.py --une-fois  # traite ce qui attend, puis s'arrête
+
+Supervision (étape S), lue par Prometheus :
+  - http://127.0.0.1:8002/metrics : offsets Kafka traités par partition (le lag = dernier offset du
+    topic, donné par kafka-exporter, moins l'offset traité), latence, taille et durée des lots
+    (port : STREAMING_METRICS_PORT, 0 pour désactiver) ;
+  - http://127.0.0.1:4040/metrics/prometheus : métriques natives du driver Spark.
 """
 import argparse
 import logging
 import os
 import sys
+import time
 
 from common import build_spark, lake_path
+from prometheus_client import Counter, Gauge, Histogram, start_http_server
 from py4j.protocol import Py4JError
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
@@ -52,15 +61,49 @@ OACI_VERS_IATA = {
 
 log = logging.getLogger("bronze_to_silver_opensky")
 
+SEL = os.getenv("OPENSKY_PSEUDO_SEL", "")
+
+# Métriques Prometheus (étape S)
+OFFSET_TRAITE = Gauge("streaming_offset_traite", "Prochain offset Kafka à lire, par partition (déjà écrit en Delta)",
+                      ["topic", "partition"])
+MESSAGES = Counter("streaming_messages_traites", "Messages Kafka écrits dans Bronze et Silver")
+LATENCE = Gauge("streaming_latence_secondes",
+                "Délai entre l'arrivée dans Kafka du plus ancien message du dernier lot et son écriture en Silver")
+DERNIER_LOT = Gauge("streaming_dernier_lot_timestamp", "Heure (Unix) de fin du dernier lot écrit")
+DUREE_LOT = Histogram("streaming_duree_lot_secondes", "Durée d'écriture d'un lot (Bronze + Silver)",
+                      buckets=(1, 2, 5, 10, 20, 30, 60, 120))
+
+# Métriques natives du driver (exécuteurs, mémoire, débit du streaming) au format Prometheus
+METRIQUES_SPARK = {
+    "spark.ui.prometheus.enabled": "true",
+    "spark.sql.streaming.metricsEnabled": "true",
+    "spark.metrics.conf.*.sink.prometheusServlet.class": "org.apache.spark.metrics.sink.PrometheusServlet",
+    "spark.metrics.conf.*.sink.prometheusServlet.path": "/metrics/prometheus",
+}
+
+
+def pseudonyme(colonne):
+    """Empreinte SHA-256 salée (16 caractères, préfixe « h: ») : même avion -> même pseudonyme,
+    mais impossible de retrouver l'immatriculation sans le sel (OPENSKY_PSEUDO_SEL dans .env)."""
+    return F.concat(F.lit("h:"), F.substring(F.sha2(F.concat(F.lit(SEL), colonne), 256), 1, 16))
+
 
 def vers_silver(bronze: DataFrame) -> DataFrame:
     m = F.from_json("value", SCHEMA_MESSAGE).alias("m")
     oaci = F.regexp_extract("callsign", r"^([A-Z]{3})\d", 1)
     table_iata = F.create_map(*[F.lit(x) for kv in OACI_VERS_IATA.items() for x in kv])
+    # RGPD : un avion sans compagnie (indicatif = immatriculation, ex. N23675) est souvent un avion
+    # privé, rattachable à son propriétaire : indicatif et icao24 pseudonymisés dès Silver.
+    # Les vols de compagnies (AAL123...) sont des informations publiques et restent en clair.
+    prive = F.col("airline_icao").isNull()
     return (
         bronze.select(m, "kafka_partition", "kafka_offset").select("m.*", "kafka_partition", "kafka_offset")
         .where(F.col("icao24").isNotNull() & F.col("latitude").isNotNull() & F.col("longitude").isNotNull())
         .withColumn("airline_icao", F.when(oaci != "", oaci))
+        .withColumn("pseudonymise", prive)
+        .withColumn("callsign", F.when(prive & F.col("callsign").isNotNull(), pseudonyme(F.col("callsign")))
+                    .otherwise(F.col("callsign")))
+        .withColumn("icao24", F.when(prive, pseudonyme(F.col("icao24"))).otherwise(F.col("icao24")))
         .withColumn("Reporting_Airline", table_iata[F.col("airline_icao")])
         .withColumn("flight_number", F.regexp_extract("callsign", r"^[A-Z]{3}(\d+)", 1).cast("int"))
         .withColumn("position_time", F.timestamp_seconds("time_position"))
@@ -78,14 +121,26 @@ def vers_silver(bronze: DataFrame) -> DataFrame:
 
 def ecrire_lot(lot: DataFrame, numero: int) -> None:
     """Écrit un micro-lot dans Bronze puis Silver ; un lot rejoué (même numéro) est ignoré par Delta."""
+    debut = time.time()
     lot = lot.persist()
-    n = lot.count()
+    par_partition = lot.groupBy("kafka_partition").agg(
+        F.count(F.lit(1)).alias("n"), F.max("kafka_offset").alias("dernier"),
+        F.min("kafka_timestamp").alias("plus_ancien")).collect()
+    n = sum(p["n"] for p in par_partition)
     if n:
         for df, table in ((lot, ("bronze", "opensky")), (vers_silver(lot), ("silver", "opensky_states"))):
             (df.write.format("delta").mode("append").partitionBy(
                 "ingest_date" if table[0] == "bronze" else "snapshot_date")
              .option("txnAppId", f"{APP_ID}_{table[1]}").option("txnVersion", numero)
+             .option("mergeSchema", "true")   # colonne pseudonymise ajoutée à l'étape V
              .save(lake_path(*table)))
+        fin = time.time()
+        for p in par_partition:
+            OFFSET_TRAITE.labels(TOPIC, str(p["kafka_partition"])).set(p["dernier"] + 1)
+        LATENCE.set(fin - min(p["plus_ancien"] for p in par_partition).timestamp())
+        MESSAGES.inc(n)
+        DUREE_LOT.observe(fin - debut)
+    DERNIER_LOT.set(time.time())
     lot.unpersist()
     log.info("Lot %d : %d messages", numero, n)
 
@@ -98,7 +153,15 @@ def main() -> int:
     for nom in ("py4j", "py4j.clientserver", "py4j.java_gateway"):
         logging.getLogger(nom).setLevel(logging.CRITICAL)
 
-    spark = build_spark(APP_ID, packages=[KAFKA])
+    port = int(os.getenv("STREAMING_METRICS_PORT", "8002"))
+    if port and not args.une_fois:
+        start_http_server(port, addr=os.getenv("METRICS_ADDR", "127.0.0.1"))
+        log.info("Métriques Prometheus : http://127.0.0.1:%d/metrics", port)
+
+    if not SEL:
+        log.error("OPENSKY_PSEUDO_SEL manquant dans .env : sans sel, les pseudonymes seraient réversibles")
+        return 1
+    spark = build_spark(APP_ID, packages=[KAFKA], configs=METRIQUES_SPARK)
     spark.sparkContext.setLogLevel("ERROR")
     flux = (
         spark.readStream.format("kafka")

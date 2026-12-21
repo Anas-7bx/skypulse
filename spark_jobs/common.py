@@ -33,8 +33,9 @@ def lake_path(*parts: str) -> str:
     return "/".join([base, *parts])
 
 
-def build_spark(app_name: str, packages: list | None = None) -> SparkSession:
-    """packages : dépendances Maven en plus de Delta (ex. le connecteur Kafka)."""
+def build_spark(app_name: str, packages: list | None = None, configs: dict | None = None) -> SparkSession:
+    """packages : dépendances Maven en plus de Delta (ex. le connecteur Kafka) ;
+    configs : réglages Spark en plus (ex. métriques Prometheus du job de streaming)."""
     builder = (
         SparkSession.builder.appName(app_name)
         .master("local[*]")
@@ -47,6 +48,8 @@ def build_spark(app_name: str, packages: list | None = None) -> SparkSession:
         # quelles, sans les décaler selon le fuseau horaire du PC.
         .config("spark.sql.session.timeZone", "UTC")
     )
+    for cle, valeur in (configs or {}).items():
+        builder = builder.config(cle, valeur)
     packages = list(packages or [])
     if LAKE.startswith("s3a://"):
         packages.append(HADOOP_AWS)

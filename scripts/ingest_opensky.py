@@ -17,6 +17,10 @@ Usage :
   python scripts/ingest_opensky.py                      # États-Unis, toutes les 90 s, sans fin
   python scripts/ingest_opensky.py --intervalle 10      # démo
   python scripts/ingest_opensky.py --zone test --tours 1  # un seul appel sur une petite zone (1 crédit)
+
+Supervision (étape S) : les métriques Prometheus du producer sont publiées sur
+http://127.0.0.1:8001/metrics (port : OPENSKY_METRICS_PORT, 0 pour désactiver) ; Prometheus les
+lit toutes les 10 s pour le dashboard Grafana « Pipeline Temps Réel ».
 """
 import argparse
 import json
@@ -30,9 +34,23 @@ from pathlib import Path
 import requests
 from confluent_kafka import Producer
 from dotenv import load_dotenv
+from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
+
+# Métriques Prometheus (étape S)
+AVIONS = Gauge("opensky_avions_suivis", "Avions présents dans le dernier instantané OpenSky", ["etat"])
+MESSAGES = Counter("opensky_messages_envoyes", "Messages envoyés dans le topic Kafka")
+APPELS = Counter("opensky_appels", "Appels réussis à l'API OpenSky")
+ERREURS = Counter("opensky_erreurs_api", "Appels OpenSky en erreur", ["type"])
+CREDITS = Gauge("opensky_credits_restants", "Crédits OpenSky restants aujourd'hui")
+DERNIER = Gauge("opensky_dernier_message_timestamp", "Heure (Unix) du dernier envoi vers Kafka")
+INSTANT = Gauge("opensky_instantane_timestamp", "Heure (Unix) de l'instantané OpenSky envoyé en dernier")
+DUREE = Histogram("opensky_appel_duree_secondes", "Durée d'un appel à l'API OpenSky",
+                  buckets=(0.5, 1, 2, 5, 10, 30, 60))
+for type_erreur in ("reseau", "quota", "jeton"):
+    ERREURS.labels(type_erreur)  # séries à 0 dès le démarrage : le graphique des erreurs n'est jamais vide
 
 URL_ETATS = "https://opensky-network.org/api/states/all"
 URL_JETON = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
@@ -89,11 +107,15 @@ class OpenSky:
         lamin, lomin, lamax, lomax = zone
         params = {"lamin": lamin, "lomin": lomin, "lamax": lamax, "lomax": lomax, "extended": 1}
         for _ in range(3):
-            r = self.session.get(URL_ETATS, params=params, headers=self._entetes(), timeout=60)
+            with DUREE.time():
+                r = self.session.get(URL_ETATS, params=params, headers=self._entetes(), timeout=60)
             if r.status_code == 401:           # jeton expiré : on en redemande un
+                ERREURS.labels("jeton").inc()
                 self.expire = 0
                 continue
             if r.status_code == 429:
+                ERREURS.labels("quota").inc()
+                CREDITS.set(0)
                 attente = int(r.headers.get("X-Rate-Limit-Retry-After-Seconds", 3600))
                 log.warning("Quota OpenSky épuisé : reprise dans %.1f h", attente / 3600)
                 time.sleep(attente)
@@ -113,6 +135,11 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     intervalle = max(args.intervalle, 10)
 
+    port = int(os.getenv("OPENSKY_METRICS_PORT", "8001"))
+    if port:
+        start_http_server(port, addr=os.getenv("METRICS_ADDR", "127.0.0.1"))
+        log.info("Métriques Prometheus : http://127.0.0.1:%d/metrics", port)
+
     api = OpenSky()
     if not api.authentifie:
         log.warning("OPENSKY_CLIENT_ID / OPENSKY_CLIENT_SECRET absents de .env : mode anonyme (400 crédits par jour)")
@@ -131,6 +158,7 @@ def main() -> int:
             log.error("%s", e)
             return 1
         except (requests.RequestException, RuntimeError) as e:
+            ERREURS.labels("reseau").inc()
             echecs += 1
             log.error("Appel OpenSky en échec (%d de suite) : %s", echecs, e)
             if echecs >= ECHECS_MAX:
@@ -150,6 +178,14 @@ def main() -> int:
         producer.flush(30)
         tour += 1
         en_vol = sum(1 for e in etats if not e[8])
+        APPELS.inc()
+        MESSAGES.inc(len(etats))
+        AVIONS.labels("en_vol").set(en_vol)
+        AVIONS.labels("au_sol").set(len(etats) - en_vol)
+        DERNIER.set(time.time())
+        INSTANT.set(instant)
+        if restants is not None:
+            CREDITS.set(float(restants))
         log.info("Tour %d : %d avions (%d en vol) envoyés dans %s | crédits restants : %s | erreurs Kafka : %d",
                  tour, len(etats), en_vol, TOPIC, restants if restants is not None else "?", len(erreurs))
         if erreurs:

@@ -1,0 +1,9 @@
+# Charge au démarrage les dashboards JSON de grafana/dashboards (étape T)
+apiVersion: 1
+providers:
+  - name: SkyPulse
+    folder: SkyPulse
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
