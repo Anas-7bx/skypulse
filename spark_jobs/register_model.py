@@ -59,6 +59,9 @@ def reference(table: str, features: list[str]) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Enregistre le modèle final dans MLflow")
     parser.add_argument("--modele", default="xgboost_meteo", choices=["xgboost", "xgboost_meteo"])
+    parser.add_argument("--si-meilleur", action="store_true",
+                        help="ne remplacer le modèle en service que si l'AUC de validation est meilleure "
+                             "(réentraînement automatique du DAG retrain_weekly)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     for bruyant in ("py4j", "alembic", "mlflow"):
@@ -66,9 +69,6 @@ def main() -> int:
 
     dossier = ROOT / "models" / args.modele
     infos = json.loads((dossier / "infos.json").read_text(encoding="utf-8"))
-    table = "features_ml_meteo" if args.modele == "xgboost_meteo" else "features_ml"
-    ref = reference(table, infos["features"])
-    (dossier / "reference.json").write_text(json.dumps(ref, indent=1), encoding="utf-8")
 
     configurer_mlflow()
     client = mlflow.MlflowClient()
@@ -80,6 +80,25 @@ def main() -> int:
         log.error("Aucun entraînement complet nommé %s dans MLflow", args.modele)
         return 1
     run = runs[0]
+
+    if args.si_meilleur:
+        try:
+            en_service = client.get_model_version_by_alias(NOM_REGISTRE, ALIAS)
+        except mlflow.exceptions.MlflowException:
+            en_service = None
+        if en_service:
+            ancien = client.get_run(en_service.run_id).data.metrics["val_auc_roc"]
+            nouveau = run.data.metrics["val_auc_roc"]
+            if en_service.run_id == run.info.run_id or nouveau <= ancien:
+                log.info("Modèle en service conservé : version %s, AUC validation %.4f ; nouvel entraînement %.4f",
+                         en_service.version, ancien, nouveau)
+                return 0
+            log.info("Nouvel entraînement meilleur (AUC validation %.4f > %.4f) : il remplace la version %s",
+                     nouveau, ancien, en_service.version)
+
+    table = "features_ml_meteo" if args.modele == "xgboost_meteo" else "features_ml"
+    ref = reference(table, infos["features"])
+    (dossier / "reference.json").write_text(json.dumps(ref, indent=1), encoding="utf-8")
 
     booster = xgb.Booster(model_file=str(dossier / "modele.json"))
     with mlflow.start_run(run_id=run.info.run_id):

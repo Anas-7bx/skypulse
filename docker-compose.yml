@@ -1,5 +1,48 @@
 name: skypulse
 
+# Configuration commune aux services Airflow (exécuteur local : pas de Celery ni Redis, plus léger).
+x-airflow-commun: &airflow-commun
+  image: skypulse-airflow:3.4.1
+  build:
+    context: ./airflow
+    args:
+      # La base MLflow enregistre les modèles avec leur chemin Windows : l'image crée un lien
+      # de ce chemin vers /opt/skypulse/mlflow pour que les prédictions retrouvent le modèle.
+      MLFLOW_DIR_HOTE: ${MLFLOW_DIR_HOTE:-}
+  user: "50000:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:${AIRFLOW_DB_PASSWORD:?a definir dans .env}@airflow-db/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?a definir dans .env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?a definir dans .env}
+    AIRFLOW__API_AUTH__JWT_ISSUER: skypulse
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__PARALLELISM: "2"            # mémoire limitée : 2 tâches en même temps au plus
+    AIRFLOW__API__WORKERS: "1"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Projet SkyPulse vu depuis les conteneurs : MinIO et Kafka par leur nom de service Docker
+    SKYPULSE_HOME: /opt/skypulse
+    LAKE_PATH: s3a://lakehouse
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    KAFKA_BOOTSTRAP: kafka:9092
+    SPARK_DRIVER_MEMORY: 1500m
+    # Mode « bureau » : où se trouve le projet sur le PC de calcul
+    BUREAU_PROJET: ${BUREAU_PROJET:-}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./airflow/secrets:/opt/airflow/secrets:ro  # clé SSH du PC bureau (ignorée par Git)
+    - .:/opt/skypulse                 # code des jobs (spark_jobs, scripts, great_expectations...)
+    - airflow_ivy:/home/airflow/.ivy2 # bibliothèques Java de Spark, téléchargées une seule fois
+  depends_on: &airflow-depends
+    airflow-db:
+      condition: service_healthy
+
 services:
 
   # Stockage objet compatible S3 (Bronze / Silver / Gold).
@@ -81,6 +124,91 @@ services:
       kafka:
         condition: service_healthy
 
+  # ---------- Airflow (étape O) ----------
+  airflow-db:
+    image: postgres:16
+    container_name: skypulse-airflow-db
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?a definir dans .env}
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+
+  # Une seule fois : crée les tables d'Airflow et l'utilisateur admin, puis s'arrête.
+  airflow-init:
+    <<: *airflow-commun
+    container_name: skypulse-airflow-init
+    entrypoint: /bin/bash
+    command: ["/opt/skypulse/airflow/init.sh"]
+    user: "0:0"
+    environment:
+      <<: *airflow-env
+      BUREAU_SSH_HOST: ${BUREAU_SSH_HOST:-}
+      BUREAU_SSH_USER: ${BUREAU_SSH_USER:-}
+      BUREAU_SSH_HOST_KEY: ${BUREAU_SSH_HOST_KEY:-}
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?a definir dans .env}
+
+  # Interface web et API : http://localhost:8088 (utilisateur admin, mot de passe dans .env)
+  airflow-apiserver:
+    <<: *airflow-commun
+    container_name: skypulse-airflow-apiserver
+    command: api-server
+    ports:
+      - "127.0.0.1:8088:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Déclenche les DAG à l'heure prévue et exécute les tâches (LocalExecutor)
+  airflow-scheduler:
+    <<: *airflow-commun
+    container_name: skypulse-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --local"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Lit les fichiers de airflow/dags et signale les DAG en erreur
+  airflow-dag-processor:
+    <<: *airflow-commun
+    container_name: skypulse-airflow-dag-processor
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --local"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
   spark-master:
     image: apache/spark:3.5.3
     container_name: spark-master
@@ -116,3 +244,5 @@ services:
 volumes:
   kafka_data:
   minio_data:
+  airflow_db:
+  airflow_ivy:

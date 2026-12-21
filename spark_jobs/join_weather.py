@@ -8,13 +8,16 @@ La météo est celle de l'heure UTC la plus proche du départ prévu (origine) e
 l'arrivée prévue (destination). Les aéroports hors du top 50 reçoivent une valeur
 médiane et sont signalés par origin_meteo / dest_meteo = false.
 
-Usage : python spark_jobs/join_weather.py
+Avec --mois, seul ce mois est rejoint et remplacé dans gold/features_ml_meteo (DAG quotidien).
+
+Usage : python spark_jobs/join_weather.py [--mois 2024-12]
 """
+import argparse
 import logging
 import sys
 import time
 
-from common import build_spark, lake_path
+from common import bornes_mois, build_spark, lake_path
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 from silver_to_gold_features import ajouter_heure_utc
@@ -48,6 +51,9 @@ def joindre(vols: DataFrame, meteo: DataFrame, aeroport: str, secondes: str, pre
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Gold features_ml + météo -> features_ml_meteo")
+    parser.add_argument("--mois", metavar="AAAA-MM", help="ne traiter qu'un mois (ex. 2024-12)")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("py4j").setLevel(logging.WARNING)
     t0 = time.time()
@@ -62,13 +68,21 @@ def main() -> int:
         medianes = dict(zip(MESURES, (q[0] for q in meteo.approxQuantile(MESURES, [0.5], 0.001))))
 
         vols = spark.read.format("delta").load(lake_path("gold", "features_ml"))
+        ecriture = {"overwriteSchema": "true"}
+        if args.mois:
+            debut, fin = bornes_mois(args.mois)
+            periode = f"FlightDate >= '{debut}' AND FlightDate <= '{fin}'"
+            vols = vols.where(periode)
+            ecriture = {"replaceWhere": periode}
         df = ajouter_heure_utc(vols)
         df = joindre(df, meteo, "Origin", "dep_utc", "origin", medianes)
         df = joindre(df, meteo, "Dest", "arr_utc", "dest", medianes).drop("dep_utc", "arr_utc")
         cible = lake_path("gold", "features_ml_meteo")
-        df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy("Year").save(cible)
+        df.write.format("delta").mode("overwrite").options(**ecriture).partitionBy("Year").save(cible)
 
         ecrit = spark.read.format("delta").load(cible)
+        if args.mois:
+            ecrit = ecrit.where(periode)
         top = [r[0] for r in meteo.select("airport").distinct().collect()]
         nouvelles = [c for c in ecrit.columns if c not in vols.columns]
         b = ecrit.agg(F.count("*").alias("n"),

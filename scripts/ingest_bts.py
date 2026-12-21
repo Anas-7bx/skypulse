@@ -1,7 +1,14 @@
 """
 Télécharge les données BTS On-Time Performance pour 2023-2024,
 filtre les colonnes utiles au projet et convertit en Parquet.
+
+Un mois déjà converti n'est pas retéléchargé. Code de sortie 1 si un mois échoue
+(utile pour Airflow, qui arrête alors le pipeline).
+
+Usage : python scripts/ingest_bts.py [--mois 2024-12]
 """
+import argparse
+import sys
 import requests
 import zipfile
 import pandas as pd
@@ -44,7 +51,7 @@ def process(year_month):
 
     if parquet_path.exists():
         print(f"[=] Skip {year}-{month:02d} (deja converti)")
-        return
+        return True
 
     if not zip_path.exists():
         url = f"{BASE}_{year}_{month}.zip"
@@ -53,13 +60,13 @@ def process(year_month):
             r = requests.get(url, stream=True, timeout=180)
             if r.status_code != 200:
                 print(f"[!] {year}-{month:02d} : HTTP {r.status_code}")
-                return
+                return False
             with open(zip_path, "wb") as f:
                 for chunk in r.iter_content(8192):
                     f.write(chunk)
         except Exception as e:
             print(f"[X] {year}-{month:02d} telechargement : {e}")
-            return
+            return False
 
     try:
         with zipfile.ZipFile(zip_path) as z:
@@ -82,17 +89,28 @@ def process(year_month):
         mb_pq = parquet_path.stat().st_size / 1024 / 1024
         print(f"[OK] {year}-{month:02d} : {len(df):,} vols | "
               f"ZIP {mb_zip:.0f} Mo -> Parquet {mb_pq:.0f} Mo")
+        return True
 
     except Exception as e:
         print(f"[X] {year}-{month:02d} conversion : {e}")
+        return False
 
 
 if __name__ == "__main__":
-    tasks = [(y, m) for y in YEARS for m in MONTHS]
+    parser = argparse.ArgumentParser(description="Téléchargement BTS vers Bronze (Parquet)")
+    parser.add_argument("--mois", metavar="AAAA-MM", help="un seul mois (ex. 2024-12)")
+    args = parser.parse_args()
+    if args.mois:
+        tasks = [tuple(int(x) for x in args.mois.split("-"))]
+    else:
+        tasks = [(y, m) for y in YEARS for m in MONTHS]
     print(f"Traitement de {len(tasks)} mois (4 workers paralleles)...\n")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        pool.map(process, tasks)
+        resultats = list(pool.map(process, tasks))
 
     parquets = list(PARQUET_DIR.glob("*.parquet"))
     total_mb = sum(p.stat().st_size for p in parquets) / 1024 / 1024
     print(f"\n==> Termine : {len(parquets)} fichiers Parquet, {total_mb:.0f} Mo total")
+    if not all(resultats):
+        print("ERREUR : au moins un mois n'a pas pu être téléchargé ou converti")
+        sys.exit(1)

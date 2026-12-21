@@ -93,6 +93,9 @@ fluent_datasources:
           table_complete:
             id: e74cd10d-8867-4fc2-a621-5e397b4542c7
             partitioner:
+          un_mois:
+            id: 977e2d79-3423-4ea3-90d8-18e081510c8d
+            partitioner:
     persist: false
 analytics_enabled:
 data_context_id: 636f8ad7-c80f-46b3-9947-58f8e4c15f0b

@@ -26,3 +26,7 @@ models/
 # Divers
 *.log
 .DS_Store
+
+# Airflow
+airflow/logs/
+airflow/secrets/

@@ -59,3 +59,11 @@ def build_spark(app_name: str, packages: list | None = None) -> SparkSession:
             .config("spark.hadoop.fs.s3a.connection.ssl.enabled", str(endpoint.startswith("https")).lower())
         )
     return configure_spark_with_delta_pip(builder, extra_packages=packages).getOrCreate()
+
+
+def bornes_mois(mois: str) -> tuple:
+    """"2024-12" -> (date(2024, 12, 1), date(2024, 12, 31)) : premier et dernier jour du mois."""
+    import calendar
+    from datetime import date
+    annee, num = (int(x) for x in mois.split("-"))
+    return date(annee, num, 1), date(annee, num, calendar.monthrange(annee, num)[1])
