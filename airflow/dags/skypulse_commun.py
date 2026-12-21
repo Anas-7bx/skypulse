@@ -39,9 +39,10 @@ def mode_execution() -> str:
     return mode
 
 
-def lancer_script(script: str, *args: str) -> None:
-    """Lance `python <script> <args>` selon le mode ; échoue (tâche rouge) si le code de sortie n'est pas 0."""
-    mode = mode_execution()
+def lancer_script(script: str, *args: str, toujours_local: bool = False) -> None:
+    """Lance `python <script> <args>` selon le mode ; échoue (tâche rouge) si le code de sortie n'est pas 0.
+    toujours_local : le script lit MinIO / écrit dans un conteneur local, il tourne donc ici dans les deux modes."""
+    mode = "local" if toujours_local else mode_execution()
     log.info("Mode %s : %s %s", mode, script, " ".join(args))
     code = _lancer_local(script, args) if mode == "local" else _lancer_bureau(script, args)
     if code != 0:

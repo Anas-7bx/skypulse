@@ -2,7 +2,7 @@
 Étape P — DAG quotidien : toute la chaîne batch SkyPulse, chaque jour à 03:00 (UTC).
 
     synchroniser_code -> telecharger_bts -> bronze_to_silver_bts -> validate_silver_ge
-        -> silver_to_gold_features -> join_weather -> predict_upcoming -> rapatrier_gold
+        -> silver_to_gold_features -> join_weather -> predict_upcoming -> rapatrier_gold -> export_postgres
         -> silver_to_gold_kpi -----------------------------------------/
 
 Chaque exécution traite un mois (paramètre « mois ») : les features d'un mois ne dépendent que
@@ -89,7 +89,13 @@ with DAG(
     def rapatrier():
         rapatrier_gold()
 
+    @task
+    def export_postgres():
+        # Superset ne lit pas Delta : copie des tables Gold (MinIO) dans le Postgres de Superset.
+        # Toujours ici : MinIO et Postgres sont des conteneurs de ce PC.
+        lancer_script("spark_jobs/export_gold_to_postgres.py", toujours_local=True)
+
     valide = synchroniser() >> telecharger_bts() >> bronze_to_silver_bts() >> validate_silver_ge()
     prediction = valide >> silver_to_gold_features() >> join_weather() >> predict_upcoming()
     kpi = valide >> silver_to_gold_kpi()
-    [prediction, kpi] >> rapatrier()
+    [prediction, kpi] >> rapatrier() >> export_postgres()
