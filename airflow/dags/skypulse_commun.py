@@ -29,7 +29,7 @@ CODE_A_SYNCHRONISER = ["spark_jobs/*.py", "scripts/*.py", "great_expectations/gr
                        "great_expectations/validation_definitions/*.json"]
 # Tables Gold légères recopiées du PC bureau vers MinIO pour le dashboard (Superset)
 TABLES_RAPATRIEES = ["kpi_carrier_monthly", "kpi_airport_monthly", "kpi_route_monthly", "kpi_daily",
-                     "kpi_delay_causes", "predictions_live", "drift_metrics"]
+                     "kpi_weekday_hour", "kpi_delay_causes", "predictions_live", "drift_metrics"]
 
 
 def mode_execution() -> str:

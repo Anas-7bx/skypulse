@@ -31,6 +31,7 @@ TABLES = [
     "kpi_airport_monthly",
     "kpi_route_monthly",
     "kpi_daily",
+    "kpi_weekday_hour",
     "kpi_delay_causes",
     "predictions_live",
     "drift_metrics",

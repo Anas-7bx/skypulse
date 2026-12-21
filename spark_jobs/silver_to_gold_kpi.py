@@ -37,7 +37,11 @@ COMPAGNIES = {
 }
 CAUSES = {"CarrierDelay": "Compagnie", "WeatherDelay": "Météo", "NASDelay": "Système aérien (NAS)",
           "SecurityDelay": "Sécurité", "LateAircraftDelay": "Avion arrivé en retard"}
-TABLES = ["kpi_carrier_monthly", "kpi_airport_monthly", "kpi_route_monthly", "kpi_daily", "kpi_delay_causes"]
+TABLES = ["kpi_carrier_monthly", "kpi_airport_monthly", "kpi_route_monthly", "kpi_daily", "kpi_weekday_hour",
+          "kpi_delay_causes"]
+# Tables dont les totaux (vols, annulations, retards) doivent être égaux à ceux de Silver
+TABLES_TOTAUX = TABLES[:5]
+JOURS = {1: "1-Lundi", 2: "2-Mardi", 3: "3-Mercredi", 4: "4-Jeudi", 5: "5-Vendredi", 6: "6-Samedi", 7: "7-Dimanche"}
 
 
 def indicateurs() -> list:
@@ -89,6 +93,15 @@ def construire(spark: SparkSession, silver: DataFrame) -> dict:
                                             / F.sum("vols_operes").over(sept_jours), 4))
                         .withColumn("vols_7j", F.round(F.avg("vols").over(sept_jours), 1)))
 
+    # Heatmap jour de semaine × heure de départ prévue (heure locale de l'aéroport), par compagnie
+    # pour que le filtre « compagnie » du dashboard s'applique aussi à ce graphique
+    jours = F.create_map(*[F.lit(x) for kv in JOURS.items() for x in kv])
+    kpi["kpi_weekday_hour"] = (
+        silver.withColumn("heure_depart", F.hour("CRSDepTime"))
+        .groupBy(*mois, "Reporting_Airline", "DayOfWeek", "heure_depart").agg(*indicateurs())
+        .withColumn("jour_semaine", jours[F.col("DayOfWeek")])
+        .join(F.broadcast(noms_compagnies(spark)), "Reporting_Airline", "left"))
+
     # Causes : format long (une ligne par cause), pratique pour les camemberts et barres empilées
     en_retard = silver.where(F.col("ArrDel15") == 1)
     par_cause = en_retard.groupBy(*mois, "Reporting_Airline").agg(
@@ -113,7 +126,7 @@ def verifier(spark: SparkSession, silver: DataFrame) -> None:
     # Retards comptés sur les vols opérés : quelques vols partis en retard puis annulés sont exclus
     attendu = silver.agg(F.count(F.lit(1)), F.sum("Cancelled"),
                          F.sum(F.when(F.col("Cancelled") == 0, F.col("DepDel15")))).first()
-    for t in TABLES[:4]:
+    for t in TABLES_TOTAUX:
         obtenu = spark.sql(f"SELECT sum(vols), sum(annulations), sum(vols_retard) FROM {t}").first()
         if tuple(obtenu) != tuple(attendu):
             raise ValueError(f"{t} : totaux {tuple(obtenu)} différents de Silver {tuple(attendu)}")

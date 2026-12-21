@@ -1,0 +1,1854 @@
+{
+  "format": "export Superset (fichiers YAML du ZIP, en JSON)",
+  "fichiers": {
+    "charts/Causes_des_retards_minutes_51.yaml": {
+      "slice_name": "Causes des retards (minutes)",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "pie",
+      "params": {
+        "datasource": "4__table",
+        "viz_type": "pie",
+        "adhoc_filters": [],
+        "groupby": [
+          "cause"
+        ],
+        "metric": {
+          "expressionType": "SQL",
+          "sqlExpression": "SUM(minutes)",
+          "label": "Minutes de retard",
+          "hasCustomLabel": true,
+          "optionName": "metric_minutesderetard"
+        },
+        "show_labels": true,
+        "label_type": "percent",
+        "labels_outside": true,
+        "label_line": true,
+        "show_labels_threshold": 0,
+        "number_format": "SMART_NUMBER",
+        "donut": true,
+        "innerRadius": 40,
+        "outerRadius": 60,
+        "show_legend": true,
+        "legendOrientation": "bottom",
+        "legendType": "plain",
+        "sort_by_metric": true
+      },
+      "query_context": "{\"datasource\": {\"id\": 4, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10000, \"columns\": [\"cause\"], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(minutes)\", \"label\": \"Minutes de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_minutesderetard\"}], \"orderby\": [[{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(minutes)\", \"label\": \"Minutes de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_minutesderetard\"}, false]]}], \"form_data\": {\"datasource\": \"4__table\", \"viz_type\": \"pie\", \"adhoc_filters\": [], \"groupby\": [\"cause\"], \"metric\": {\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(minutes)\", \"label\": \"Minutes de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_minutesderetard\"}, \"show_labels\": true, \"label_type\": \"percent\", \"labels_outside\": true, \"label_line\": true, \"show_labels_threshold\": 0, \"number_format\": \"SMART_NUMBER\", \"donut\": true, \"innerRadius\": 40, \"outerRadius\": 60, \"show_legend\": true, \"legendOrientation\": \"bottom\", \"legendType\": \"plain\", \"sort_by_metric\": true}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "aa10443d-7672-45e1-9f72-fbbdd0dd6f42",
+      "version": "1.0.0",
+      "dataset_uuid": "27656155-cd5e-42bb-9a9d-b07718e026f5"
+    },
+    "charts/Evolution_mensuelle_du_taux_de_retard_48.yaml": {
+      "slice_name": "Évolution mensuelle du taux de retard",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "echarts_timeseries_line",
+      "params": {
+        "datasource": "1__table",
+        "viz_type": "echarts_timeseries_line",
+        "adhoc_filters": [],
+        "x_axis": "mois",
+        "time_grain_sqla": "P1M",
+        "metrics": [
+          {
+            "expressionType": "SQL",
+            "sqlExpression": "SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)",
+            "label": "Taux de retard",
+            "hasCustomLabel": true,
+            "optionName": "metric_tauxderetard"
+          }
+        ],
+        "groupby": [],
+        "y_axis_format": ".1%",
+        "markerEnabled": true,
+        "show_legend": false,
+        "rich_tooltip": true,
+        "x_axis_time_format": "%b %Y",
+        "truncateYAxis": false
+      },
+      "query_context": "{\"datasource\": {\"id\": 1, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10000, \"columns\": [{\"timeGrain\": \"P1M\", \"columnType\": \"BASE_AXIS\", \"sqlExpression\": \"mois\", \"label\": \"mois\", \"expressionType\": \"SQL\"}], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}], \"orderby\": [[{\"label\": \"mois\", \"sqlExpression\": \"mois\", \"expressionType\": \"SQL\"}, true]]}], \"form_data\": {\"datasource\": \"1__table\", \"viz_type\": \"echarts_timeseries_line\", \"adhoc_filters\": [], \"x_axis\": \"mois\", \"time_grain_sqla\": \"P1M\", \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}], \"groupby\": [], \"y_axis_format\": \".1%\", \"markerEnabled\": true, \"show_legend\": false, \"rich_tooltip\": true, \"x_axis_time_format\": \"%b %Y\", \"truncateYAxis\": false}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "efaa1611-8d5f-4e9a-8709-fa384ab4330c",
+      "version": "1.0.0",
+      "dataset_uuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+    },
+    "charts/Predictions__vols_les_plus_a_risque_simulation_au_20_12_2024_1400_UTC_53.yaml": {
+      "slice_name": "Prédictions : vols les plus à risque (simulation au 20/12/2024 14:00 UTC)",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "table",
+      "params": {
+        "datasource": "5__table",
+        "viz_type": "table",
+        "adhoc_filters": [],
+        "query_mode": "raw",
+        "all_columns": [
+          "Départ prévu (local)",
+          "Compagnie",
+          "Vol",
+          "Trajet",
+          "Probabilité de retard",
+          "Prédiction",
+          "Réel"
+        ],
+        "order_by_cols": [
+          "[\"Probabilit\\u00e9 de retard\", false]"
+        ],
+        "row_limit": 100,
+        "table_timestamp_format": "%d/%m/%Y %H:%M",
+        "include_search": true,
+        "page_length": 10,
+        "column_config": {
+          "Probabilité de retard": {
+            "d3NumberFormat": ".1%",
+            "showCellBars": true
+          }
+        }
+      },
+      "query_context": "{\"datasource\": {\"id\": 5, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 100, \"columns\": [\"D\\u00e9part pr\\u00e9vu (local)\", \"Compagnie\", \"Vol\", \"Trajet\", \"Probabilit\\u00e9 de retard\", \"Pr\\u00e9diction\", \"R\\u00e9el\"], \"orderby\": [[\"Probabilit\\u00e9 de retard\", false]]}], \"form_data\": {\"datasource\": \"5__table\", \"viz_type\": \"table\", \"adhoc_filters\": [], \"query_mode\": \"raw\", \"all_columns\": [\"D\\u00e9part pr\\u00e9vu (local)\", \"Compagnie\", \"Vol\", \"Trajet\", \"Probabilit\\u00e9 de retard\", \"Pr\\u00e9diction\", \"R\\u00e9el\"], \"order_by_cols\": [\"[\\\"Probabilit\\\\u00e9 de retard\\\", false]\"], \"row_limit\": 100, \"table_timestamp_format\": \"%d/%m/%Y %H:%M\", \"include_search\": true, \"page_length\": 10, \"column_config\": {\"Probabilit\\u00e9 de retard\": {\"d3NumberFormat\": \".1%\", \"showCellBars\": true}}}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "33603bda-f9a5-4c46-9c43-07e88334cc88",
+      "version": "1.0.0",
+      "dataset_uuid": "833ebb11-eb15-4689-8ed0-383e9375c388"
+    },
+    "charts/Retard_moyen_au_depart_par_Etat_min_54.yaml": {
+      "slice_name": "Retard moyen au départ par État (min)",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "country_map",
+      "params": {
+        "datasource": "2__table",
+        "viz_type": "country_map",
+        "adhoc_filters": [],
+        "select_country": "usa",
+        "entity": "state_iso",
+        "metric": {
+          "expressionType": "SQL",
+          "sqlExpression": "SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)",
+          "label": "Retard moyen (min)",
+          "hasCustomLabel": true,
+          "optionName": "metric_retardmoyenmin"
+        },
+        "linear_color_scheme": "oranges",
+        "number_format": ".1f"
+      },
+      "query_context": "{\"datasource\": {\"id\": 2, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10000, \"columns\": [\"state_iso\"], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Retard moyen (min)\", \"hasCustomLabel\": true, \"optionName\": \"metric_retardmoyenmin\"}]}], \"form_data\": {\"datasource\": \"2__table\", \"viz_type\": \"country_map\", \"adhoc_filters\": [], \"select_country\": \"usa\", \"entity\": \"state_iso\", \"metric\": {\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Retard moyen (min)\", \"hasCustomLabel\": true, \"optionName\": \"metric_retardmoyenmin\"}, \"linear_color_scheme\": \"oranges\", \"number_format\": \".1f\"}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "c4c5e72f-271a-4c6b-9049-7a8184aed978",
+      "version": "1.0.0",
+      "dataset_uuid": "690081cf-220a-44dc-8042-af2499d0474b"
+    },
+    "charts/Taux_de_retard__jour_heure_de_depart_52.yaml": {
+      "slice_name": "Taux de retard : jour × heure de départ",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "heatmap_v2",
+      "params": {
+        "datasource": "3__table",
+        "viz_type": "heatmap_v2",
+        "adhoc_filters": [],
+        "x_axis": "heure_depart",
+        "groupby": "jour_semaine",
+        "metric": {
+          "expressionType": "SQL",
+          "sqlExpression": "SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)",
+          "label": "Taux de retard",
+          "hasCustomLabel": true,
+          "optionName": "metric_tauxderetard"
+        },
+        "row_limit": 1000,
+        "sort_x_axis": "alpha_asc",
+        "sort_y_axis": "alpha_desc",
+        "normalize_across": "heatmap",
+        "linear_color_scheme": "oranges",
+        "y_axis_format": ".0%",
+        "show_legend": true,
+        "show_values": false,
+        "xscale_interval": 1,
+        "yscale_interval": 1,
+        "left_margin": 100
+      },
+      "query_context": "{\"datasource\": {\"id\": 3, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 1000, \"columns\": [\"heure_depart\", \"jour_semaine\"], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}]}], \"form_data\": {\"datasource\": \"3__table\", \"viz_type\": \"heatmap_v2\", \"adhoc_filters\": [], \"x_axis\": \"heure_depart\", \"groupby\": \"jour_semaine\", \"metric\": {\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}, \"row_limit\": 1000, \"sort_x_axis\": \"alpha_asc\", \"sort_y_axis\": \"alpha_desc\", \"normalize_across\": \"heatmap\", \"linear_color_scheme\": \"oranges\", \"y_axis_format\": \".0%\", \"show_legend\": true, \"show_values\": false, \"xscale_interval\": 1, \"yscale_interval\": 1, \"left_margin\": 100}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "b76d8ae2-021e-48ea-8c26-795e91d0bc28",
+      "version": "1.0.0",
+      "dataset_uuid": "4064e5b6-ac26-42f3-85f6-91cbbcb8cd02"
+    },
+    "charts/Taux_de_retard_global_47.yaml": {
+      "slice_name": "Taux de retard global",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "big_number_total",
+      "params": {
+        "datasource": "1__table",
+        "viz_type": "big_number_total",
+        "adhoc_filters": [],
+        "metric": {
+          "expressionType": "SQL",
+          "sqlExpression": "SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)",
+          "label": "Taux de retard",
+          "hasCustomLabel": true,
+          "optionName": "metric_tauxderetard"
+        },
+        "subheader": "des vols opérés partis avec 15 min ou plus",
+        "y_axis_format": ".1%"
+      },
+      "query_context": "{\"datasource\": {\"id\": 1, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10000, \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}]}], \"form_data\": {\"datasource\": \"1__table\", \"viz_type\": \"big_number_total\", \"adhoc_filters\": [], \"metric\": {\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}, \"subheader\": \"des vols op\\u00e9r\\u00e9s partis avec 15 min ou plus\", \"y_axis_format\": \".1%\"}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "ff0ee955-d612-4d2c-b315-46e459af479d",
+      "version": "1.0.0",
+      "dataset_uuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+    },
+    "charts/Top_10_aeroports_par_retard_moyen__50_vols_jour_50.yaml": {
+      "slice_name": "Top 10 aéroports par retard moyen (≥ 50 vols/jour)",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "echarts_timeseries_bar",
+      "params": {
+        "datasource": "2__table",
+        "viz_type": "echarts_timeseries_bar",
+        "adhoc_filters": [
+          {
+            "expressionType": "SQL",
+            "clause": "HAVING",
+            "sqlExpression": "SUM(vols_operes) / COUNT(DISTINCT \"Year\" * 100 + \"Month\") >= 1500",
+            "filterOptionName": "filtre_gros_aeroports"
+          }
+        ],
+        "x_axis": "Origin",
+        "metrics": [
+          {
+            "expressionType": "SQL",
+            "sqlExpression": "SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)",
+            "label": "Retard moyen (min)",
+            "hasCustomLabel": true,
+            "optionName": "metric_retardmoyenmin"
+          }
+        ],
+        "groupby": [],
+        "orientation": "horizontal",
+        "x_axis_sort": "Retard moyen (min)",
+        "x_axis_sort_asc": false,
+        "row_limit": 10,
+        "y_axis_format": ".1f",
+        "show_value": true,
+        "show_legend": false
+      },
+      "query_context": "{\"datasource\": {\"id\": 2, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"SUM(vols_operes) / COUNT(DISTINCT \\\"Year\\\" * 100 + \\\"Month\\\") >= 1500\"}, \"row_limit\": 10, \"columns\": [\"Origin\"], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Retard moyen (min)\", \"hasCustomLabel\": true, \"optionName\": \"metric_retardmoyenmin\"}], \"orderby\": [[{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Retard moyen (min)\", \"hasCustomLabel\": true, \"optionName\": \"metric_retardmoyenmin\"}, false]]}], \"form_data\": {\"datasource\": \"2__table\", \"viz_type\": \"echarts_timeseries_bar\", \"adhoc_filters\": [{\"expressionType\": \"SQL\", \"clause\": \"HAVING\", \"sqlExpression\": \"SUM(vols_operes) / COUNT(DISTINCT \\\"Year\\\" * 100 + \\\"Month\\\") >= 1500\", \"filterOptionName\": \"filtre_gros_aeroports\"}], \"x_axis\": \"Origin\", \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(retard_moyen_min * vols_operes) / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Retard moyen (min)\", \"hasCustomLabel\": true, \"optionName\": \"metric_retardmoyenmin\"}], \"groupby\": [], \"orientation\": \"horizontal\", \"x_axis_sort\": \"Retard moyen (min)\", \"x_axis_sort_asc\": false, \"row_limit\": 10, \"y_axis_format\": \".1f\", \"show_value\": true, \"show_legend\": false}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "c00212a5-c423-4a19-94ac-c29755971813",
+      "version": "1.0.0",
+      "dataset_uuid": "690081cf-220a-44dc-8042-af2499d0474b"
+    },
+    "charts/Top_10_compagnies_par_taux_de_retard_49.yaml": {
+      "slice_name": "Top 10 compagnies par taux de retard",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "echarts_timeseries_bar",
+      "params": {
+        "datasource": "1__table",
+        "viz_type": "echarts_timeseries_bar",
+        "adhoc_filters": [],
+        "x_axis": "carrier_name",
+        "metrics": [
+          {
+            "expressionType": "SQL",
+            "sqlExpression": "SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)",
+            "label": "Taux de retard",
+            "hasCustomLabel": true,
+            "optionName": "metric_tauxderetard"
+          }
+        ],
+        "groupby": [],
+        "orientation": "horizontal",
+        "x_axis_sort": "Taux de retard",
+        "x_axis_sort_asc": false,
+        "row_limit": 10,
+        "y_axis_format": ".1%",
+        "show_value": true,
+        "show_legend": false
+      },
+      "query_context": "{\"datasource\": {\"id\": 1, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10, \"columns\": [\"carrier_name\"], \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}], \"orderby\": [[{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}, false]]}], \"form_data\": {\"datasource\": \"1__table\", \"viz_type\": \"echarts_timeseries_bar\", \"adhoc_filters\": [], \"x_axis\": \"carrier_name\", \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols_retard) * 1.0 / NULLIF(SUM(vols_operes), 0)\", \"label\": \"Taux de retard\", \"hasCustomLabel\": true, \"optionName\": \"metric_tauxderetard\"}], \"groupby\": [], \"orientation\": \"horizontal\", \"x_axis_sort\": \"Taux de retard\", \"x_axis_sort_asc\": false, \"row_limit\": 10, \"y_axis_format\": \".1%\", \"show_value\": true, \"show_legend\": false}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "b29350f4-17d9-4731-991a-b9afb900d2ef",
+      "version": "1.0.0",
+      "dataset_uuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+    },
+    "charts/Vols_programmes_46.yaml": {
+      "slice_name": "Vols programmés",
+      "description": null,
+      "certified_by": null,
+      "certification_details": null,
+      "viz_type": "big_number_total",
+      "params": {
+        "datasource": "1__table",
+        "viz_type": "big_number_total",
+        "adhoc_filters": [],
+        "metric": {
+          "expressionType": "SQL",
+          "sqlExpression": "SUM(vols)",
+          "label": "Vols programmés",
+          "hasCustomLabel": true,
+          "optionName": "metric_volsprogrammés"
+        },
+        "subheader": "vols, annulations comprises",
+        "y_axis_format": ",d"
+      },
+      "query_context": "{\"datasource\": {\"id\": 1, \"type\": \"table\"}, \"force\": false, \"queries\": [{\"filters\": [], \"extras\": {\"having\": \"\", \"where\": \"\"}, \"row_limit\": 10000, \"metrics\": [{\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols)\", \"label\": \"Vols programm\\u00e9s\", \"hasCustomLabel\": true, \"optionName\": \"metric_volsprogramm\\u00e9s\"}]}], \"form_data\": {\"datasource\": \"1__table\", \"viz_type\": \"big_number_total\", \"adhoc_filters\": [], \"metric\": {\"expressionType\": \"SQL\", \"sqlExpression\": \"SUM(vols)\", \"label\": \"Vols programm\\u00e9s\", \"hasCustomLabel\": true, \"optionName\": \"metric_volsprogramm\\u00e9s\"}, \"subheader\": \"vols, annulations comprises\", \"y_axis_format\": \",d\"}, \"result_format\": \"json\", \"result_type\": \"full\"}",
+      "cache_timeout": null,
+      "uuid": "9734e7d9-0ab9-4cd6-bbbb-cb15382d3b11",
+      "version": "1.0.0",
+      "dataset_uuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+    },
+    "dashboards/Suivi_des_retards_vols_6.yaml": {
+      "dashboard_title": "Suivi des retards vols",
+      "description": null,
+      "css": null,
+      "slug": "suivi-retards-vols",
+      "certified_by": null,
+      "certification_details": null,
+      "published": true,
+      "uuid": "44bdb9f0-f9a8-4aa6-9009-fc1e91539ccb",
+      "position": {
+        "DASHBOARD_VERSION_KEY": "v2",
+        "ROOT_ID": {
+          "type": "ROOT",
+          "id": "ROOT_ID",
+          "children": [
+            "GRID_ID"
+          ]
+        },
+        "GRID_ID": {
+          "type": "GRID",
+          "id": "GRID_ID",
+          "children": [
+            "ROW-1",
+            "ROW-2",
+            "ROW-3",
+            "ROW-4"
+          ],
+          "parents": [
+            "ROOT_ID"
+          ]
+        },
+        "HEADER_ID": {
+          "id": "HEADER_ID",
+          "type": "HEADER",
+          "meta": {
+            "text": "Suivi des retards vols"
+          }
+        },
+        "ROW-1": {
+          "type": "ROW",
+          "id": "ROW-1",
+          "children": [
+            "CHART-vols",
+            "CHART-taux",
+            "CHART-evolution"
+          ],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID"
+          ],
+          "meta": {
+            "background": "BACKGROUND_TRANSPARENT"
+          }
+        },
+        "CHART-vols": {
+          "type": "CHART",
+          "id": "CHART-vols",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-1"
+          ],
+          "meta": {
+            "chartId": 46,
+            "uuid": "9734e7d9-0ab9-4cd6-bbbb-cb15382d3b11",
+            "width": 3,
+            "height": 30,
+            "sliceName": "Vols programmés"
+          }
+        },
+        "CHART-taux": {
+          "type": "CHART",
+          "id": "CHART-taux",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-1"
+          ],
+          "meta": {
+            "chartId": 47,
+            "uuid": "ff0ee955-d612-4d2c-b315-46e459af479d",
+            "width": 3,
+            "height": 30,
+            "sliceName": "Taux de retard global"
+          }
+        },
+        "CHART-evolution": {
+          "type": "CHART",
+          "id": "CHART-evolution",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-1"
+          ],
+          "meta": {
+            "chartId": 48,
+            "uuid": "efaa1611-8d5f-4e9a-8709-fa384ab4330c",
+            "width": 6,
+            "height": 30,
+            "sliceName": "Évolution mensuelle du taux de retard"
+          }
+        },
+        "ROW-2": {
+          "type": "ROW",
+          "id": "ROW-2",
+          "children": [
+            "CHART-compagnies",
+            "CHART-aeroports"
+          ],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID"
+          ],
+          "meta": {
+            "background": "BACKGROUND_TRANSPARENT"
+          }
+        },
+        "CHART-compagnies": {
+          "type": "CHART",
+          "id": "CHART-compagnies",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-2"
+          ],
+          "meta": {
+            "chartId": 49,
+            "uuid": "b29350f4-17d9-4731-991a-b9afb900d2ef",
+            "width": 6,
+            "height": 55,
+            "sliceName": "Top 10 compagnies par taux de retard"
+          }
+        },
+        "CHART-aeroports": {
+          "type": "CHART",
+          "id": "CHART-aeroports",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-2"
+          ],
+          "meta": {
+            "chartId": 50,
+            "uuid": "c00212a5-c423-4a19-94ac-c29755971813",
+            "width": 6,
+            "height": 55,
+            "sliceName": "Top 10 aéroports par retard moyen (≥ 50 vols/jour)"
+          }
+        },
+        "ROW-3": {
+          "type": "ROW",
+          "id": "ROW-3",
+          "children": [
+            "CHART-causes",
+            "CHART-heatmap"
+          ],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID"
+          ],
+          "meta": {
+            "background": "BACKGROUND_TRANSPARENT"
+          }
+        },
+        "CHART-causes": {
+          "type": "CHART",
+          "id": "CHART-causes",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-3"
+          ],
+          "meta": {
+            "chartId": 51,
+            "uuid": "aa10443d-7672-45e1-9f72-fbbdd0dd6f42",
+            "width": 5,
+            "height": 60,
+            "sliceName": "Causes des retards (minutes)"
+          }
+        },
+        "CHART-heatmap": {
+          "type": "CHART",
+          "id": "CHART-heatmap",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-3"
+          ],
+          "meta": {
+            "chartId": 52,
+            "uuid": "b76d8ae2-021e-48ea-8c26-795e91d0bc28",
+            "width": 7,
+            "height": 60,
+            "sliceName": "Taux de retard : jour × heure de départ"
+          }
+        },
+        "ROW-4": {
+          "type": "ROW",
+          "id": "ROW-4",
+          "children": [
+            "CHART-carte",
+            "CHART-predictions"
+          ],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID"
+          ],
+          "meta": {
+            "background": "BACKGROUND_TRANSPARENT"
+          }
+        },
+        "CHART-carte": {
+          "type": "CHART",
+          "id": "CHART-carte",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-4"
+          ],
+          "meta": {
+            "chartId": 54,
+            "uuid": "c4c5e72f-271a-4c6b-9049-7a8184aed978",
+            "width": 6,
+            "height": 70,
+            "sliceName": "Retard moyen au départ par État (min)"
+          }
+        },
+        "CHART-predictions": {
+          "type": "CHART",
+          "id": "CHART-predictions",
+          "children": [],
+          "parents": [
+            "ROOT_ID",
+            "GRID_ID",
+            "ROW-4"
+          ],
+          "meta": {
+            "chartId": 53,
+            "uuid": "33603bda-f9a5-4c46-9c43-07e88334cc88",
+            "width": 6,
+            "height": 70,
+            "sliceName": "Prédictions : vols les plus à risque (simulation au 20/12/2024 14:00 UTC)"
+          }
+        }
+      },
+      "metadata": {
+        "native_filter_configuration": [
+          {
+            "id": "NATIVE_FILTER-annee",
+            "name": "Année",
+            "filterType": "filter_select",
+            "type": "NATIVE_FILTER",
+            "targets": [
+              {
+                "column": {
+                  "name": "Year"
+                },
+                "datasetUuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+              }
+            ],
+            "controlValues": {
+              "multiSelect": true,
+              "enableEmptyFilter": false,
+              "defaultToFirstItem": false,
+              "inverseSelection": false,
+              "searchAllOptions": false
+            },
+            "defaultDataMask": {
+              "extraFormData": {},
+              "filterState": {},
+              "ownState": {}
+            },
+            "cascadeParentIds": [],
+            "scope": {
+              "rootPath": [
+                "ROOT_ID"
+              ],
+              "excluded": [
+                53
+              ]
+            },
+            "chartsInScope": [
+              46,
+              47,
+              48,
+              49,
+              50,
+              51,
+              52,
+              54
+            ],
+            "tabsInScope": [],
+            "description": ""
+          },
+          {
+            "id": "NATIVE_FILTER-mois",
+            "name": "Mois",
+            "filterType": "filter_select",
+            "type": "NATIVE_FILTER",
+            "targets": [
+              {
+                "column": {
+                  "name": "Month"
+                },
+                "datasetUuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+              }
+            ],
+            "controlValues": {
+              "multiSelect": true,
+              "enableEmptyFilter": false,
+              "defaultToFirstItem": false,
+              "inverseSelection": false,
+              "searchAllOptions": false
+            },
+            "defaultDataMask": {
+              "extraFormData": {},
+              "filterState": {},
+              "ownState": {}
+            },
+            "cascadeParentIds": [],
+            "scope": {
+              "rootPath": [
+                "ROOT_ID"
+              ],
+              "excluded": [
+                53
+              ]
+            },
+            "chartsInScope": [
+              46,
+              47,
+              48,
+              49,
+              50,
+              51,
+              52,
+              54
+            ],
+            "tabsInScope": [],
+            "description": ""
+          },
+          {
+            "id": "NATIVE_FILTER-compagnie",
+            "name": "Compagnie",
+            "filterType": "filter_select",
+            "type": "NATIVE_FILTER",
+            "targets": [
+              {
+                "column": {
+                  "name": "carrier_name"
+                },
+                "datasetUuid": "0a72f478-ca8b-499b-b860-57d681ef17f0"
+              }
+            ],
+            "controlValues": {
+              "multiSelect": true,
+              "enableEmptyFilter": false,
+              "defaultToFirstItem": false,
+              "inverseSelection": false,
+              "searchAllOptions": false
+            },
+            "defaultDataMask": {
+              "extraFormData": {},
+              "filterState": {},
+              "ownState": {}
+            },
+            "cascadeParentIds": [],
+            "scope": {
+              "rootPath": [
+                "ROOT_ID"
+              ],
+              "excluded": [
+                50,
+                54
+              ]
+            },
+            "chartsInScope": [
+              46,
+              47,
+              48,
+              49,
+              51,
+              52,
+              53
+            ],
+            "tabsInScope": [],
+            "description": ""
+          }
+        ],
+        "refresh_frequency": 0,
+        "cross_filters_enabled": false,
+        "expanded_slices": {},
+        "label_colors": {},
+        "shared_label_colors": [],
+        "timed_refresh_immune_slices": [],
+        "default_filters": "{}",
+        "chart_configuration": {}
+      },
+      "theme_uuid": null,
+      "version": "1.0.0"
+    },
+    "databases/SkyPulse_Gold.yaml": {
+      "database_name": "SkyPulse Gold",
+      "sqlalchemy_uri": "postgresql+psycopg2://gold_lecture:XXXXXXXXXX@superset-db:5432/gold",
+      "cache_timeout": null,
+      "expose_in_sqllab": true,
+      "allow_run_async": false,
+      "allow_ctas": false,
+      "allow_cvas": false,
+      "allow_dml": false,
+      "allow_file_upload": false,
+      "extra": {
+        "metadata_params": {},
+        "engine_params": {},
+        "metadata_cache_timeout": {},
+        "schemas_allowed_for_file_upload": []
+      },
+      "impersonate_user": false,
+      "configuration_method": "sqlalchemy_form",
+      "uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311",
+      "version": "1.0.0"
+    },
+    "datasets/SkyPulse_Gold/kpi_airport_monthly_2.yaml": {
+      "table_name": "kpi_airport_monthly",
+      "main_dttm_col": null,
+      "currency_code_column": null,
+      "description": null,
+      "default_endpoint": null,
+      "offset": 0,
+      "cache_timeout": null,
+      "catalog": "gold",
+      "schema": "public",
+      "sql": null,
+      "params": null,
+      "template_params": null,
+      "filter_select_enabled": true,
+      "fetch_values_predicate": null,
+      "extra": null,
+      "normalize_columns": false,
+      "always_filter_main_dttm": false,
+      "folders": null,
+      "uuid": "690081cf-220a-44dc-8042-af2499d0474b",
+      "metrics": [
+        {
+          "metric_name": "count",
+          "verbose_name": "COUNT(*)",
+          "metric_type": "count",
+          "expression": "COUNT(*)",
+          "description": null,
+          "d3format": null,
+          "currency": null,
+          "extra": null,
+          "warning_text": null
+        }
+      ],
+      "columns": [
+        {
+          "column_name": "retard_moyen_min",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_annulation",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "latitude",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "longitude",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_operes",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "annulations",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Month",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Year",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Origin",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "airport_name",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "state_iso",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "state",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "city",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        }
+      ],
+      "version": "1.0.0",
+      "database_uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311"
+    },
+    "datasets/SkyPulse_Gold/kpi_delay_causes_4.yaml": {
+      "table_name": "kpi_delay_causes",
+      "main_dttm_col": null,
+      "currency_code_column": null,
+      "description": null,
+      "default_endpoint": null,
+      "offset": 0,
+      "cache_timeout": null,
+      "catalog": "gold",
+      "schema": "public",
+      "sql": null,
+      "params": null,
+      "template_params": null,
+      "filter_select_enabled": true,
+      "fetch_values_predicate": null,
+      "extra": null,
+      "normalize_columns": false,
+      "always_filter_main_dttm": false,
+      "folders": null,
+      "uuid": "27656155-cd5e-42bb-9a9d-b07718e026f5",
+      "metrics": [
+        {
+          "metric_name": "count",
+          "verbose_name": "COUNT(*)",
+          "metric_type": "count",
+          "expression": "COUNT(*)",
+          "description": null,
+          "d3format": null,
+          "currency": null,
+          "extra": null,
+          "warning_text": null
+        }
+      ],
+      "columns": [
+        {
+          "column_name": "part",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Reporting_Airline",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_retard_arrivee",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "minutes",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Month",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Year",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "carrier_name",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "cause_code",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "cause",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        }
+      ],
+      "version": "1.0.0",
+      "database_uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311"
+    },
+    "datasets/SkyPulse_Gold/kpi_weekday_hour_3.yaml": {
+      "table_name": "kpi_weekday_hour",
+      "main_dttm_col": null,
+      "currency_code_column": null,
+      "description": null,
+      "default_endpoint": null,
+      "offset": 0,
+      "cache_timeout": null,
+      "catalog": "gold",
+      "schema": "public",
+      "sql": null,
+      "params": null,
+      "template_params": null,
+      "filter_select_enabled": true,
+      "fetch_values_predicate": null,
+      "extra": null,
+      "normalize_columns": false,
+      "always_filter_main_dttm": false,
+      "folders": null,
+      "uuid": "4064e5b6-ac26-42f3-85f6-91cbbcb8cd02",
+      "metrics": [
+        {
+          "metric_name": "count",
+          "verbose_name": "COUNT(*)",
+          "metric_type": "count",
+          "expression": "COUNT(*)",
+          "description": null,
+          "d3format": null,
+          "currency": null,
+          "extra": null,
+          "warning_text": null
+        }
+      ],
+      "columns": [
+        {
+          "column_name": "retard_moyen_min",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_annulation",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "DOUBLE PRECISION",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Reporting_Airline",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_operes",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "annulations",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "BIGINT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "DayOfWeek",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Month",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Year",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "heure_depart",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "carrier_name",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "jour_semaine",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "TEXT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        }
+      ],
+      "version": "1.0.0",
+      "database_uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311"
+    },
+    "datasets/SkyPulse_Gold/v_carrier_monthly_1.yaml": {
+      "table_name": "v_carrier_monthly",
+      "main_dttm_col": "mois",
+      "currency_code_column": null,
+      "description": null,
+      "default_endpoint": null,
+      "offset": 0,
+      "cache_timeout": null,
+      "catalog": "gold",
+      "schema": "public",
+      "sql": "SELECT *, make_date(\"Year\", \"Month\", 1) AS mois FROM kpi_carrier_monthly",
+      "params": null,
+      "template_params": null,
+      "filter_select_enabled": true,
+      "fetch_values_predicate": null,
+      "extra": null,
+      "normalize_columns": false,
+      "always_filter_main_dttm": false,
+      "folders": null,
+      "uuid": "0a72f478-ca8b-499b-b860-57d681ef17f0",
+      "metrics": [
+        {
+          "metric_name": "count",
+          "verbose_name": "COUNT(*)",
+          "metric_type": "count",
+          "expression": "COUNT(*)",
+          "description": null,
+          "d3format": null,
+          "currency": null,
+          "extra": null,
+          "warning_text": null
+        }
+      ],
+      "columns": [
+        {
+          "column_name": "mois",
+          "verbose_name": null,
+          "is_dttm": true,
+          "is_active": true,
+          "type": "DATE",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "retard_moyen_min",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "FLOAT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_annulation",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "FLOAT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "taux_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "FLOAT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Reporting_Airline",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "LONGINTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols_operes",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "LONGINTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "annulations",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "LONGINTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "vols",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "LONGINTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Month",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Year",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "INTEGER",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "carrier_name",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        }
+      ],
+      "version": "1.0.0",
+      "database_uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311"
+    },
+    "datasets/SkyPulse_Gold/v_predictions_live_5.yaml": {
+      "table_name": "v_predictions_live",
+      "main_dttm_col": "prediction_time",
+      "currency_code_column": null,
+      "description": null,
+      "default_endpoint": null,
+      "offset": 0,
+      "cache_timeout": null,
+      "catalog": "gold",
+      "schema": "public",
+      "sql": "SELECT p.\"CRSDepTime\" AS \"Départ prévu (local)\", c.carrier_name, c.carrier_name AS \"Compagnie\", p.\"Reporting_Airline\" || ' ' || p.\"Flight_Number_Reporting_Airline\" AS \"Vol\", p.\"Origin\" || ' → ' || p.\"Dest\" AS \"Trajet\", p.predicted_delay_proba AS \"Probabilité de retard\", CASE WHEN p.predicted_label = 1 THEN 'retard' ELSE 'à l''heure' END AS \"Prédiction\", CASE p.\"actual_DepDel15\" WHEN 1 THEN 'retard' WHEN 0 THEN 'à l''heure' ELSE 'annulé' END AS \"Réel\", p.model_version AS \"Modèle\", p.prediction_time FROM predictions_live p LEFT JOIN (SELECT DISTINCT \"Reporting_Airline\", carrier_name FROM kpi_carrier_monthly) c USING (\"Reporting_Airline\") WHERE p.prediction_time = (SELECT max(prediction_time) FROM predictions_live)",
+      "params": null,
+      "template_params": null,
+      "filter_select_enabled": true,
+      "fetch_values_predicate": null,
+      "extra": null,
+      "normalize_columns": false,
+      "always_filter_main_dttm": false,
+      "folders": null,
+      "uuid": "833ebb11-eb15-4689-8ed0-383e9375c388",
+      "metrics": [
+        {
+          "metric_name": "count",
+          "verbose_name": "COUNT(*)",
+          "metric_type": "count",
+          "expression": "COUNT(*)",
+          "description": null,
+          "d3format": null,
+          "currency": null,
+          "extra": null,
+          "warning_text": null
+        }
+      ],
+      "columns": [
+        {
+          "column_name": "Départ prévu (local)",
+          "verbose_name": null,
+          "is_dttm": true,
+          "is_active": true,
+          "type": "DATETIME",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Probabilité de retard",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "FLOAT",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "prediction_time",
+          "verbose_name": null,
+          "is_dttm": true,
+          "is_active": true,
+          "type": "DATETIME",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "carrier_name",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": "",
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Compagnie",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Modèle",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Prédiction",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Réel",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Trajet",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        },
+        {
+          "column_name": "Vol",
+          "verbose_name": null,
+          "is_dttm": false,
+          "is_active": true,
+          "type": "STRING",
+          "advanced_data_type": null,
+          "groupby": true,
+          "filterable": true,
+          "expression": null,
+          "description": null,
+          "python_date_format": null,
+          "datetime_format": null,
+          "extra": null
+        }
+      ],
+      "version": "1.0.0",
+      "database_uuid": "83b57431-ef13-48d0-84e9-b5bdcfbea311"
+    },
+    "metadata.yaml": {
+      "version": "1.0.0",
+      "type": "Dashboard",
+      "timestamp": "2026-12-21T02:43:36.034551+00:00"
+    }
+  }
+}
