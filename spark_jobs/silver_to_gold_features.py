@@ -13,7 +13,12 @@ apprenant sur des informations du futur (fuite de données).
 
 Les calculs utilisent tous les vols ; les annulés sont retirés à la fin.
 
-Usage : python spark_jobs/silver_to_gold_features.py [--horizon 60]
+Avec --mois, seul ce mois est recalculé : on lit Silver du mois et des 32 jours précédents
+(les features regardent au plus 30 jours en arrière), plus le lendemain (charge de l'aéroport
+autour de minuit), et on remplace uniquement ce mois dans Gold. Résultat identique à un recalcul
+complet, beaucoup plus léger : c'est le mode du DAG Airflow quotidien.
+
+Usage : python spark_jobs/silver_to_gold_features.py [--horizon 60] [--mois 2024-12]
 """
 import argparse
 import logging
@@ -22,7 +27,9 @@ import time
 
 import airportsdata
 
-from common import build_spark, lake_path
+from datetime import timedelta
+
+from common import bornes_mois, build_spark, lake_path
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 from schemas import GOLD_FEATURES_ML, verifier_schema
@@ -149,6 +156,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Silver vers Gold : features ML")
     parser.add_argument("--horizon", type=int, default=HORIZON, help="minutes avant le départ prévu")
     parser.add_argument("--cible", default="features_ml", help="nom de la table Gold")
+    parser.add_argument("--mois", metavar="AAAA-MM", help="ne recalculer qu'un mois (ex. 2024-12)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("py4j").setLevel(logging.WARNING)
@@ -159,10 +167,20 @@ def main() -> int:
     spark.sparkContext.setLogLevel("ERROR")
     try:
         silver = spark.read.format("delta").load(lake_path("silver", "bts_flights"))
+        ecriture = {"overwriteSchema": "true"}
+        if args.mois:
+            debut, fin = bornes_mois(args.mois)
+            periode = f"FlightDate >= '{debut}' AND FlightDate <= '{fin}'"
+            silver = silver.where(F.col("FlightDate").between(debut - timedelta(days=32), fin + timedelta(days=1)))
         gold = verifier_schema(construire_features(silver, args.horizon), GOLD_FEATURES_ML)
-        gold.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy("Year").save(cible)
+        if args.mois:
+            gold = gold.where(periode)
+            ecriture = {"replaceWhere": periode}   # seul ce mois est remplacé dans la table
+        gold.write.format("delta").mode("overwrite").options(**ecriture).partitionBy("Year").save(cible)
 
         ecrit = spark.read.format("delta").load(cible)
+        if args.mois:
+            ecrit = ecrit.where(periode)
         # Le numéro de vol est un identifiant : il peut manquer (1 vol en Silver)
         a_verifier = [c for c in ecrit.columns if c != "Flight_Number_Reporting_Airline"]
         bilan = ecrit.agg(F.count("*").alias("n"), F.avg("DepDel15").alias("taux"),
@@ -171,8 +189,8 @@ def main() -> int:
         spark.stop()
 
     nuls = {c: bilan[c] for c in a_verifier if bilan[c]}
-    log.info("Gold : %s vols, %d colonnes, %.1f %% de retards, horizon %d min, en %.1f min",
-             f"{bilan['n']:,}", len(GOLD_FEATURES_ML), bilan["taux"] * 100, args.horizon, (time.time() - t0) / 60)
+    log.info("Gold%s : %s vols, %d colonnes, %.1f %% de retards, horizon %d min, en %.1f min",
+             f" ({args.mois})" if args.mois else "", f"{bilan['n']:,}", len(GOLD_FEATURES_ML), bilan["taux"] * 100, args.horizon, (time.time() - t0) / 60)
     log.info("Table : %s", cible)
     if nuls:
         log.error("Valeurs nulles dans les features : %s", nuls)

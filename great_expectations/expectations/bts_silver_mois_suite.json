@@ -1,0 +1,139 @@
+{
+  "expectations": [
+    {
+      "id": "6bcb63f9-1f4d-4cae-8806-30831fd2c525",
+      "kwargs": {
+        "column": "FlightDate"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "d4874b08-7f5f-46f3-9c48-94325e0027f4",
+      "kwargs": {
+        "column": "Origin"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "57d1fd1f-cdb9-4b68-b8f4-785bd37493fe",
+      "kwargs": {
+        "column": "Dest"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "e8563dd2-f6f6-424b-b3c4-77e26c7a88f1",
+      "kwargs": {
+        "column": "Reporting_Airline"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "741b4ad6-b596-4a0f-bfef-af4757ba1ffa",
+      "kwargs": {
+        "column": "DepDel15",
+        "value_set": [
+          0,
+          1
+        ]
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_in_set"
+    },
+    {
+      "id": "af4c336f-be67-4e19-b925-d3c0d2c038fe",
+      "kwargs": {
+        "column": "DepDelay",
+        "max_value": 2000.0,
+        "min_value": -100.0,
+        "mostly": 0.9999
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_between"
+    },
+    {
+      "id": "0257bf1d-a6bb-47be-98ff-9461d72f1b12",
+      "kwargs": {
+        "column": "Origin",
+        "regex": "^[A-Z]{3}$"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_match_regex"
+    },
+    {
+      "id": "0e4dbcb8-c172-4797-b4a6-0173cf745d40",
+      "kwargs": {
+        "max_value": 1000000,
+        "min_value": 300000
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_table_row_count_to_be_between"
+    },
+    {
+      "id": "4653ca86-9174-4bb5-ac72-331d1488f4e3",
+      "kwargs": {
+        "column": "Dest",
+        "regex": "^[A-Z]{3}$"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_match_regex"
+    },
+    {
+      "id": "4c6d72ae-a1c1-4abb-a60a-e58aaeb4f223",
+      "kwargs": {
+        "column": "Tail_Number"
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_not_be_null"
+    },
+    {
+      "id": "12f6ef0f-3643-47b1-a93b-657a9ad8a211",
+      "kwargs": {
+        "column": "TimeOfDay",
+        "value_set": [
+          "Morning",
+          "Afternoon",
+          "Evening",
+          "Night"
+        ]
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_column_values_to_be_in_set"
+    },
+    {
+      "id": "4d347c1d-159c-4402-86c9-b1ad20a5646e",
+      "kwargs": {
+        "column_list": [
+          "FlightDate",
+          "Flight_Number_Reporting_Airline",
+          "Reporting_Airline",
+          "Origin"
+        ]
+      },
+      "meta": {},
+      "severity": "critical",
+      "type": "expect_compound_columns_to_be_unique"
+    }
+  ],
+  "id": "a96bafc2-f6ef-43ea-affe-c5772e1ea4d0",
+  "meta": {
+    "great_expectations_version": "1.25.0"
+  },
+  "name": "bts_silver_mois_suite",
+  "notes": null
+}
