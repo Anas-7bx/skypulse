@@ -230,9 +230,10 @@ Indicateurs communs : `vols` (programmés, annulés compris), `vols_operes` (non
 | Table | Grain | Lignes | Colonnes en plus |
 |---|---|---|---|
 | `kpi_carrier_monthly` | compagnie × mois | 360 | `carrier_name` |
-| `kpi_airport_monthly` | aéroport de départ × mois | 8 091 | `airport_name`, `city`, `state`, `latitude`, `longitude` (pour la carte) |
+| `kpi_airport_monthly` | aéroport de départ × mois | 8 091 | `airport_name`, `city`, `state`, `latitude`, `longitude` (pour la carte) ; dans Postgres, `state_iso` (ex. `US-CA`) ajouté par l'export |
 | `kpi_route_monthly` | origine × destination × mois | 137 228 | `route` (ex. `DFW-SFO`) |
 | `kpi_daily` | jour | 731 | `DayOfWeek`, `taux_retard_7j` et `vols_7j` (moyennes sur 7 jours glissants) |
+| `kpi_weekday_hour` | compagnie × mois × jour de semaine × heure de départ prévue | 50 412 | `DayOfWeek`, `jour_semaine` (ex. `1-Lundi`), `heure_depart` (0-23, heure locale de l'aéroport), `carrier_name` (pour la heatmap de l'étape R) |
 | `kpi_delay_causes` | compagnie × mois × cause | 1 800 | `vols_retard_arrivee`, `cause_code`, `cause`, `minutes`, `part` (part des minutes de la compagnie ce mois-là) |
 
 Pour regrouper plusieurs lignes, il faut recalculer le taux à partir des sommes (`sum(vols_retard) / sum(vols_operes)`), pas faire la moyenne des taux : une moyenne donnerait le même poids à un petit et à un gros mois.
