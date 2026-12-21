@@ -1,0 +1,65 @@
+# Alerte Grafana (étape T) : aucun message OpenSky depuis 5 minutes.
+# L'alerte passe en « Firing » dans Alerting > Alert rules et laisse une marque rouge sur le
+# dashboard (historique des états). Notification par email vers GRAFANA_ALERT_EMAIL quand un
+# serveur SMTP est configuré (variables GF_SMTP_* dans .env, voir .env.example).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: email-skypulse
+    receivers:
+      - uid: email-skypulse
+        type: email
+        settings:
+          addresses: ${GRAFANA_ALERT_EMAIL}
+          singleEmail: true
+
+policies:
+  - orgId: 1
+    receiver: email-skypulse
+    group_by: ["alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 1h
+
+groups:
+  - orgId: 1
+    name: pipeline_temps_reel
+    folder: SkyPulse
+    interval: 30s
+    rules:
+      - uid: aucun-message-opensky
+        title: Aucun message OpenSky depuis 5 min
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus-skypulse
+            model:
+              refId: A
+              expr: time() - max(opensky_dernier_message_timestamp)
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [300]}
+        # Producer arrêté = plus aucune métrique : c'est justement le cas à signaler
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        labels:
+          severite: critique
+        annotations:
+          summary: Aucun message OpenSky envoyé dans Kafka depuis plus de 5 minutes
+          description: Vérifier que scripts/ingest_opensky.py tourne et que le quota OpenSky n'est pas épuisé.

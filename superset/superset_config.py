@@ -24,3 +24,11 @@ FEATURE_FLAGS = {"DASHBOARD_NATIVE_FILTERS": True, "DASHBOARD_RBAC": False}
 
 # Pas d'envoi de statistiques d'utilisation
 ENABLE_TELEMETRY = False
+
+# API de gestion des rôles et utilisateurs : utilisée par superset/roles.py (RBAC, étape V)
+FAB_ADD_SECURITY_API = True
+
+# Sessions : cookie inaccessible au JavaScript, expiration après 8 h
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+PERMANENT_SESSION_LIFETIME = 8 * 3600

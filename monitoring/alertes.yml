@@ -1,0 +1,22 @@
+# Règles d'alerte Prometheus (visibles sur http://localhost:9090/alerts) ; la même alerte
+# « aucun message depuis 5 min » existe dans Grafana (grafana/provisioning/alerting).
+groups:
+  - name: pipeline_temps_reel
+    rules:
+      - alert: AucunMessageOpenSky
+        expr: time() - opensky_dernier_message_timestamp > 300 or absent(opensky_dernier_message_timestamp)
+        for: 1m
+        labels:
+          severite: critique
+        annotations:
+          resume: "Aucun message OpenSky envoyé dans Kafka depuis plus de 5 minutes"
+
+      - alert: LagStreamingEleve
+        expr: >
+          sum(kafka_topic_partition_current_offset{topic="opensky-states"})
+          - sum(streaming_offset_traite{topic="opensky-states"}) > 20000
+        for: 2m
+        labels:
+          severite: avertissement
+        annotations:
+          resume: "Spark Streaming a plus de 20 000 messages de retard sur Kafka"
