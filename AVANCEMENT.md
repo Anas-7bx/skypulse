@@ -4,7 +4,7 @@ Dernière mise à jour : 2026-12-22
 
 ## Contexte
 - Fork cloné : https://github.com/ILyas394/skypulse.git, branche `main` (commit `e885aba`), dans `~/Desktop/Projet Big Data`.
-- Mode de test : **local sans Docker**, `LAKE_PATH=data`.
+- Mode : Spark sur le Mac (`local[*]`), services dans Docker ; `LAKE_PATH=s3a://lakehouse` (MinIO) depuis l’étape 10 (avant : `data`).
 - Étapes 2 à 4 faites sur 3 mois (2024-08, 2024-10, 2024-12) ; depuis le 22/12 : **24 mois** (2023-01 → 2024-12).
 
 ## Étape 1 — Environnement ✅
@@ -106,13 +106,29 @@ Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dan
 - `upload_bronze_minio.py` : 24 fichiers dans `lakehouse/bronze/bts/`.
 - Journaux : `logs/etape7_*.log`, `logs/etape8_*.log`.
 
+## Étape 9 — Flux temps réel OpenSky ✅
+- Client API OpenSky créé ; `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` ajoutés à `.env` (depuis `credentials.json`).
+- Test `--zone test --tours 1` : 312 avions, 0 erreur Kafka.
+- En continu depuis le 22/12 19:12 : `scripts/ingest_opensky.py` (États-Unis, toutes les 90 s, ~7 000 avions/tour,
+  4 crédits/appel sur 4 000/jour) et `spark_jobs/bronze_to_silver_opensky.py` (lots de 30 s → `bronze/opensky`, `silver/opensky_states`).
+- Prometheus : les 5 cibles sont `up` (kafka, opensky_producer, spark_driver, spark_streaming, prometheus).
+- Journaux : `logs/opensky_producer.log`, `logs/opensky_streaming.log`.
+
+## Étape 10 — Chaîne complète sur MinIO ✅
+- `.env` : **`LAKE_PATH=s3a://lakehouse`** (avant : `data`). Les anciennes tables locales restent dans `data/`.
+- `upload_bronze_minio.py` envoie aussi `bronze/weather` (51 fichiers), nécessaire à `join_weather.py` en mode MinIO.
+- `test_minio.py` OK, puis chaîne silver → validate → kpi → features → join_weather → prepare → train → register
+  → predict → export en **18,5 min** (19:29 → 19:47), journaux `logs/etape11_*.log`.
+- Résultats identiques au local : Silver 13 891 322, validation SUCCÈS, Gold features 13 727 115 (20,6 % de retards).
+- XGBoost test : AUC 0,8397, F1 0,615 (545 arbres) → `vols_delay_predictor` **v2**, alias `staging`.
+- Export Postgres : 8 tables, mêmes comptes qu'à l'étape 8.
+- MinIO `lakehouse/` : bronze (bts, weather, opensky) 377 Mo, silver 515 Mo, gold 2,6 Go (13 tables).
+- Streaming OpenSky redémarré sur MinIO (nouveau checkpoint `lakehouse/_checkpoints`, lot 0 = 160 381 messages
+  repris depuis le début du topic). Ancien journal : `logs/opensky_streaming_local.log`.
+- Interface MLflow : `mlflow ui --backend-store-uri sqlite:///$PWD/mlflow/mlflow.db --port 5001` (5000 pris par AirPlay).
+
 ## Reste à faire
-- **Flux temps réel OpenSky** : renseigner `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` (compte OpenSky), puis
-  `scripts/ingest_opensky.py` + `spark_jobs/bronze_to_silver_opensky.py`. Cibles Prometheus `opensky_producer`,
-  `spark_streaming`, `spark_driver` « down » tant que ce flux ne tourne pas.
-- **Silver/Gold sur MinIO** : seul le Bronze y est. Pour tout y mettre : `LAKE_PATH=s3a://lakehouse` puis relancer la chaîne.
 - Activer le DAG `pipeline_vols_daily` dans Airflow si on veut l'exécution quotidienne.
-- Commiter : `fetch_weather.py --dates-bronze`, README, mode +x des 3 scripts, `AVANCEMENT.md`.
 
 ## Notes pour reprendre
 - Toujours lancer les scripts **depuis la racine du projet** (`ingest_bts.py` utilise des chemins relatifs `./data/...`).
