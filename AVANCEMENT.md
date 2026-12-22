@@ -1,0 +1,119 @@
+# AVANCEMENT — SkyPulse (reprise locale sur macOS)
+
+Dernière mise à jour : 2026-12-22
+
+## Contexte
+- Fork cloné : https://github.com/ILyas394/skypulse.git, branche `main` (commit `e885aba`), dans `~/Desktop/Projet Big Data`.
+- Mode de test : **local sans Docker**, `LAKE_PATH=data`.
+- Étapes 2 à 4 faites sur 3 mois (2024-08, 2024-10, 2024-12) ; depuis le 22/12 : **24 mois** (2023-01 → 2024-12).
+
+## Étape 1 — Environnement ✅
+| Élément | État |
+|---|---|
+| Python | 3.11.18 (Homebrew `python@3.11`), venv dans `venv/` (ignoré par git) |
+| Java | OpenJDK 17.0.21.1 (Homebrew `openjdk@17`) |
+| JAVA_HOME | `/opt/homebrew/opt/openjdk@17`, ajouté à `~/.zshrc` avec le `PATH` (sans sudo) |
+| Dépendances | `pip install -r requirements.txt` OK (pyspark 3.5.3, delta-spark 3.2.0, GX 1.25.0, xgboost 3.2.0, mlflow 3.18.2) |
+| libomp | installé via `brew install libomp` (requis par XGBoost sur macOS) |
+| `.env` | créé, `chmod 600`, ignoré par git : `LAKE_PATH=data`, `SPARK_DRIVER_MEMORY=4g`, `OPENSKY_PSEUDO_SEL` (token_urlsafe(24)) |
+| Docker | démon actif (29.9.2), stack pas encore lancée |
+
+Vérification `scripts/verifier_environnement.py` : écriture et relecture Delta OK (`data/_tests/environnement`).
+Il échoue ensuite sur `data/bronze/bts` absent, ce qui est normal avant l'ingestion.
+
+### Problèmes rencontrés
+1. `git clone … .` refusé, car le dossier contenait `.claude/settings.local.json`. Contourné avec `git init` + `remote add` + `fetch` + `checkout main` (même résultat qu'un clone).
+2. XGBoost : `Library not loaded: libomp.dylib`. Corrigé avec `brew install libomp`.
+
+## Étape 2 — Pipeline batch sur 3 mois ✅ (chiffres identiques au test précédent)
+| Étape | Obtenu | Attendu |
+|---|---|---|
+| ingest_bts | 619 025 + 615 497 + 590 581 = **1 825 103** vols | ~1,82 M ✅ |
+| bronze→silver | 0,35 % / 0,38 % / 0,11 % supprimées (sans immatriculation) → 1 820 010 | 0,1-0,4 % ✅ |
+| validate_silver | 11/12 OK, seul `expect_table_row_count_to_be_between` échoue (1 820 010 vs 13,9 M) | ✅ normal |
+| gold KPI | B6 27,0 %, F9 25,8 %, NK 24,3 % (puis AA 23,4 %, G4 22,9 %) | ✅ |
+| gold features | 1 801 954 lignes, 19,4 % retards, 61 068 nulls ×6 colonnes (exit 1) | ✅ |
+
+Journaux : `logs/etape2_*.log` (ignorés par git).
+
+## Étape 3 — Analyse des 61 068 nulls ✅
+- Les nulls sont **exactement** les vols du 1er de chaque mois chargé : 21 284 (01/08) + 18 071 (01/10) + 21 713 (01/12).
+- Cause : `taux_30j` → `global_30d = s30/n30` avec une fenêtre J-30..J-1 vide (mois précédent non chargé) → 0/0 = NULL,
+  propagé aux 4 taux 30 j (lissage vers le global) puis aux 2 taux 3 h (lissage vers les taux 30 j).
+- Biais caché : du 2 au 30 du mois, la « fenêtre 30 j » ne contient que 1 à 29 jours d'historique.
+- Bloquant pour `prepare_ml_dataset.py` (VectorAssembler refuse les nulls).
+- Options : A) charger les mois précédents (aucun code modifié) ; B) filtrer ; C) imputer.
+- **Choix : A**, en chargeant les 24 mois complets (voir étape 5). Seul 2023-01 restera sans historique.
+
+## Étape 4 — Météo limitée aux dates chargées ✅
+- Option ajoutée : `python scripts/fetch_weather.py --dates-bronze` (diff : `git diff scripts/fetch_weather.py`).
+  Période = min/max FlightDate de Bronze ± 1 jour. Mode normal inchangé ; un fichier existant n'est réutilisé
+  que s'il couvre la période demandée.
+- Lancé sur 3 mois : période 2024-07-31 → 2025-01-01, 50 aéroports × 3 720 h, 0 % de valeurs vides
+  (`data/bronze/weather/*.parquet`, journal `logs/etape4_weather.log`).
+
+## Étape 5 — Passage aux 24 mois ✅
+- Données fournies : `~/Downloads/bts_bronze_2023_2024.zip`, 24 Parquet Bronze, **13 926 960 vols**.
+  Même schéma que le Bronze actuel ; 2024-08/10/12 identiques ligne pour ligne.
+- 21 mois copiés dans `data/bronze/bts` (24 fichiers, 363 Mo). Les deux copies du zip à la racine ont été supprimées.
+- Journaux : `logs/etape24m_*.log`.
+
+| Étape | Résultat |
+|---|---|
+| bronze→silver | 13 926 960 → **13 891 322** (35 638 sans immatriculation, 0,26 %), 2,4 min |
+| validate_silver | **SUCCÈS 12/12** (test de volume OK : 13 891 322) |
+| gold KPI | 6 tables, 0,5 min |
+| gold features | **13 727 115** vols, 20,6 % de retards, plus de nulls bloquants (exit 0) |
+| météo `--dates-bronze` | 50 aéroports × 17 592 h, 0 % de vides |
+
+## Étape 6 — Chaîne ML ✅
+- Découpage : train 2023-01-02 → 2024-08-31 (11 379 574 vols), val 2024-09/10, test 2024-11/12. 34 features.
+- XGBoost `--meteo --device cpu` : 6 essais en 12,3 min ; retenu max_depth 10, min_child_weight 100, 299 arbres.
+
+| Jeu | AUC-ROC | PR-AUC | Précision | Rappel | F1 (seuil 0,61) |
+|---|---|---|---|---|---|
+| val | 0,8287 | 0,6481 | 0,684 | 0,508 | 0,583 |
+| **test** | **0,8394** | 0,6959 | 0,679 | 0,561 | **0,615** |
+
+→ identique à la référence (AUC 0,840 / F1 0,615).
+- `register_model` : OutOfMemoryError avec 4 Go → relancé avec **`SPARK_DRIVER_MEMORY=6g`** (mis dans `.env`).
+  Modèle `vols_delay_predictor` v1, alias `staging`.
+- `predict_upcoming_flights --maintenant "2024-12-20 14:00"` : 1 132 vols, 958 bien classés (85 %), 90 retards prédits / 202 réels.
+- Journaux : `logs/etape6_*.log`.
+
+## Étape 7 — Stack Docker ✅
+- `.env` complété (18 variables : MinIO, Kafka, Airflow + Fernet/JWT, Superset, Postgres Gold, Grafana),
+  mots de passe aléatoires, `chmod 600`.
+- Problème : `superset-db` sortait en erreur 126 (`init-db.sh: bad interpreter: Permission denied`).
+  Cause : les scripts sont en `100644` dans git (dépôt préparé sous Windows). Corrigé par
+  `chmod +x airflow/init.sh superset/init.sh superset/init-db.sh` (changement de mode visible dans `git diff`),
+  puis volume `skypulse_superset_db` recréé.
+- Tous les services sont *healthy* : minio, kafka, superset(+db), prometheus, grafana, kafka-exporter, airflow (db, apiserver, scheduler, dag-processor).
+
+| Interface | URL |
+|---|---|
+| Superset (dashboard) | http://127.0.0.1:8089/superset/dashboard/suivi-retards-vols/ |
+| Airflow | http://127.0.0.1:8088 |
+| Grafana | http://127.0.0.1:3000 |
+| Console MinIO | http://127.0.0.1:9001 |
+| Prometheus | http://127.0.0.1:9090 |
+
+Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dans `.env`.
+
+## Étape 8 — Publication ✅
+- `export_gold_to_postgres.py` : 8 tables (KPI, `predictions_live`, `drift_metrics`), comptes vérifiés.
+- Dashboard Superset importé ; `roles.py` : rôles Analyste/Lecteur + comptes `analyste`/`lecteur`, contrôles OK.
+- `upload_bronze_minio.py` : 24 fichiers dans `lakehouse/bronze/bts/`.
+- Journaux : `logs/etape7_*.log`, `logs/etape8_*.log`.
+
+## Reste à faire
+- **Flux temps réel OpenSky** : renseigner `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` (compte OpenSky), puis
+  `scripts/ingest_opensky.py` + `spark_jobs/bronze_to_silver_opensky.py`. Cibles Prometheus `opensky_producer`,
+  `spark_streaming`, `spark_driver` « down » tant que ce flux ne tourne pas.
+- **Silver/Gold sur MinIO** : seul le Bronze y est. Pour tout y mettre : `LAKE_PATH=s3a://lakehouse` puis relancer la chaîne.
+- Activer le DAG `pipeline_vols_daily` dans Airflow si on veut l'exécution quotidienne.
+- Commiter : `fetch_weather.py --dates-bronze`, README, mode +x des 3 scripts, `AVANCEMENT.md`.
+
+## Notes pour reprendre
+- Toujours lancer les scripts **depuis la racine du projet** (`ingest_bts.py` utilise des chemins relatifs `./data/...`).
+- Dans un nouveau terminal : `source venv/bin/activate` (JAVA_HOME est chargé par `~/.zshrc`).
