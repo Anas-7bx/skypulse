@@ -30,7 +30,7 @@ x-airflow-commun: &airflow-commun
     MINIO_ROOT_USER: ${MINIO_ROOT_USER}
     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     KAFKA_BOOTSTRAP: kafka:9092
-    SPARK_DRIVER_MEMORY: 1500m
+    SPARK_DRIVER_MEMORY: ${AIRFLOW_SPARK_DRIVER_MEMORY:-1500m}   # 3g si Docker a 8 Go (KPI sur 24 mois ; 4g = OOM du conteneur)
     # Export Gold -> Postgres de Superset (étape Q)
     GOLD_JDBC_URL: jdbc:postgresql://superset-db:5432/gold
     GOLD_ECRITURE_PASSWORD: ${GOLD_ECRITURE_PASSWORD:-}
@@ -156,6 +156,7 @@ services:
       BUREAU_SSH_HOST: ${BUREAU_SSH_HOST:-}
       BUREAU_SSH_USER: ${BUREAU_SSH_USER:-}
       BUREAU_SSH_HOST_KEY: ${BUREAU_SSH_HOST_KEY:-}
+      AIRFLOW_PORTAIL_PASSWORD: ${AIRFLOW_PORTAIL_PASSWORD:-}
       _AIRFLOW_DB_MIGRATE: "true"
       _AIRFLOW_WWW_USER_CREATE: "true"
       _AIRFLOW_WWW_USER_USERNAME: admin
@@ -276,6 +277,39 @@ services:
     depends_on:
       superset-init:
         condition: service_completed_successfully
+
+  # ---------- Portail SkyPulse : interface web unifiée ----------
+  # http://localhost:8085 : vue d'ensemble, retards, vols à risque, modèle, temps réel, état de la plateforme.
+  # Lecture seule partout : compte gold_lecture, compte Airflow « portail » (rôle Viewer), base MLflow montée en :ro.
+  portail:
+    build: ./portail
+    image: skypulse-portail:1.0
+    container_name: skypulse-portail
+    ports:
+      # PORTAIL_ADRESSE=0.0.0.0 dans .env : portail ouvert aux autres appareils du même réseau (lecture seule)
+      - "${PORTAIL_ADRESSE:-127.0.0.1}:8085:8000"
+    environment:
+      GOLD_HOST: superset-db
+      GOLD_LECTURE_PASSWORD: ${GOLD_LECTURE_PASSWORD:-}
+      PROMETHEUS_URL: http://prometheus:9090
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_PORTAIL_USER: portail
+      AIRFLOW_PORTAIL_PASSWORD: ${AIRFLOW_PORTAIL_PASSWORD:-}
+      MLFLOW_DB: /mlflow/mlflow.db
+      MLFLOW_ARTIFACTS: /mlflow/artifacts
+    volumes:
+      - ./mlflow:/mlflow:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # MLflow UI tourne sur le PC hôte
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/liens', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      superset-db:
+        condition: service_healthy
 
   # ---------- Supervision temps réel (étapes S et T) ----------
   # Offsets et débit des topics Kafka, au format Prometheus

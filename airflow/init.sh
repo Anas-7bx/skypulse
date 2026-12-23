@@ -2,7 +2,8 @@
 # Initialisation d'Airflow (conteneur airflow-init, lancé une fois en root) :
 #   1. dossiers de logs et de cache Spark accessibles à l'utilisateur airflow (50000) ;
 #   2. base de métadonnées créée ou mise à jour, utilisateur admin créé (via /entrypoint) ;
-#   3. connexion SSH « bureau_ssh » vers le PC de calcul, visible dans Admin > Connections.
+#   3. connexion SSH « bureau_ssh » vers le PC de calcul, visible dans Admin > Connections ;
+#   4. compte « portail » en lecture seule (rôle Viewer) pour le portail web, si AIRFLOW_PORTAIL_PASSWORD est défini.
 set -euo pipefail
 
 mkdir -p /opt/airflow/logs /home/airflow/.ivy2
@@ -22,4 +23,13 @@ if [ -n "${BUREAU_SSH_HOST:-}" ]; then
   echo "Connexion bureau_ssh enregistrée ($BUREAU_SSH_USER@$BUREAU_SSH_HOST)"
 else
   echo "BUREAU_SSH_HOST absent de .env : pas de connexion bureau_ssh (mode local uniquement)"
+fi
+
+if [ -n "${AIRFLOW_PORTAIL_PASSWORD:-}" ]; then
+  airflow users delete --username portail > /dev/null 2>&1 || true
+  airflow users create --username portail --firstname Portail --lastname SkyPulse \
+    --email portail@skypulse.local --role Viewer --password "$AIRFLOW_PORTAIL_PASSWORD" > /dev/null
+  echo "Compte portail (Viewer) créé"
+else
+  echo "AIRFLOW_PORTAIL_PASSWORD absent de .env : pas de compte portail (page Plateforme sans les DAG)"
 fi

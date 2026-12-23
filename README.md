@@ -1,6 +1,6 @@
 # SkyPulse — Suivi des vols en temps réel et prédiction des retards
 
-Projet académique EMSI — *Processus décisionnel BigData* · Anas Habachi · 2026
+Projet académique EMSI — *Processus décisionnel BigData* · Anas Habachi · Ilyas Edhoum · 2026
 
 ## Présentation
 
@@ -120,6 +120,65 @@ python superset/roles.py                           # 3 rôles Superset + comptes
 
 Ensuite, Airflow refait toute la chaîne batch chaque jour (DAG `pipeline_vols_daily`) : il suffit d'activer le DAG dans l'interface.
 
+## Mettre à jour une installation existante
+
+Pour qui a déjà le projet installé et récupère les ajouts de la reprise sur macOS : portail web, prototype ETA, suivi des
+avions sur carte, alertes, maintenance du lakehouse.
+
+**1. Récupérer le code.** Une fois la Pull Request fusionnée, `git switch main` puis `git pull`. Avant la fusion, la branche
+se trouve sur le fork d'Ilyas :
+
+```bash
+git fetch https://github.com/ILyas394/skypulse.git feat/reprise-locale-macos:feat/reprise-locale-macos
+git switch feat/reprise-locale-macos
+```
+
+**2. Compléter `.env`** avec les variables apparues dans `.env.example` (`.env` n'est jamais sur GitHub) :
+
+```
+AIRFLOW_PORTAIL_PASSWORD=<mot de passe au choix>   # compte Airflow en lecture seule du portail
+AIRFLOW_SPARK_DRIVER_MEMORY=3g                     # 1500m si Docker dispose de moins de 8 Go
+PORTAIL_ADRESSE=127.0.0.1                          # 0.0.0.0 pour ouvrir le portail au réseau local
+```
+
+**3. Reconstruire et relancer les services.** Cette commande crée le conteneur du portail, relance `airflow-init` (création du
+compte `portail`) et recharge Prometheus (nouvelles alertes) :
+
+```bash
+docker compose up -d --build
+```
+
+Aucune nouvelle bibliothèque Python : `pip install -r requirements.txt` suffit. Le portail est sur http://localhost:8085.
+
+**4. Choisir où Airflow calcule.** La variable Airflow `mode_execution` (Admin > Variables) vaut `local` (calcul dans le
+conteneur Airflow, sur MinIO) ou `bureau` (calcul sur le PC de calcul en SSH via Tailscale). **Sans cette variable, Airflow
+prend `bureau`** : sans accès à ce PC, les tâches échouent aussitôt sur une erreur de connexion. Dans ce cas :
+
+```bash
+docker exec skypulse-airflow-scheduler airflow variables set mode_execution local
+```
+
+**5. Ce que le pull n'apporte pas.** Les données, les modèles et l'historique MLflow sont ignorés par Git : chacun garde les
+siens.
+
+| Élément | À faire |
+|---|---|
+| Lakehouse (MinIO, `data/`) | Rejouer la chaîne batch : DAG `pipeline_vols_daily`, ou les commandes de « Charger les données » |
+| Modèle ETA (`models/eta_arrivee/`) | Laisser tourner le flux OpenSky quelques heures, puis `python spark_jobs/train_eta.py` |
+| Tables Postgres `eta_live`, `eta_evaluation_heure`, `trajectoires` | Créées au premier lancement de `python spark_jobs/predict_eta_live.py` |
+
+Sans modèle ETA, les pages « Arrivées » et « Suivi des avions » du portail restent vides ; les autres pages fonctionnent.
+
+**6. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les trois programmes, les relance
+automatiquement s'ils s'arrêtent et empêche la mise en veille. Ce script utilise `caffeinate`, propre à macOS, et ne fonctionne pas
+sous Windows : y lancer chaque programme dans son propre terminal, sans relance automatique.
+
+```bash
+python scripts/ingest_opensky.py               # terminal 1 : OpenSky -> Kafka
+python spark_jobs/bronze_to_silver_opensky.py  # terminal 2 : Kafka -> Delta Bronze/Silver
+python spark_jobs/predict_eta_live.py          # terminal 3 : prédictions ETA et trajectoires, toutes les 60 s
+```
+
 ## Commandes de démonstration
 
 **Flux temps réel** (deux terminaux) :
@@ -135,6 +194,7 @@ python spark_jobs/bronze_to_silver_opensky.py       # terminal 2 : Kafka -> Delt
 
 | Interface | URL | Identifiant |
 |---|---|---|
+| **Portail SkyPulse** — point d'entrée unique (KPI, vols à risque, modèle, temps réel, état des services) | http://localhost:8085 | — (lecture seule) |
 | Superset — dashboard « Suivi des retards vols » | http://localhost:8089/superset/dashboard/suivi-retards-vols/ | `admin` / `SUPERSET_ADMIN_PASSWORD` |
 | Grafana — « Pipeline Temps Réel » | http://localhost:3000 | `admin` / `GRAFANA_ADMIN_PASSWORD` |
 | Airflow | http://localhost:8088 | `admin` / `AIRFLOW_ADMIN_PASSWORD` |
@@ -142,6 +202,21 @@ python spark_jobs/bronze_to_silver_opensky.py       # terminal 2 : Kafka -> Delt
 | Kafka UI | http://localhost:8080 | — |
 | MinIO (console) | http://localhost:9001 | `MINIO_ROOT_USER` |
 | Prometheus | http://localhost:9090 | — |
+
+**Portail SkyPulse** (`portail/`, service `portail` de `docker-compose.yml`) : FastAPI + interface web sans dépendance externe,
+thème clair / sombre. Six pages : vue d'ensemble, retards (filtres année / mois / compagnie), vols à risque (`predictions_live`),
+modèle (MLflow : métriques, importance des features, réglages testés, dérive PSI), temps réel (métriques Prometheus du flux
+OpenSky) et plateforme (santé des 10 services, exécutions des DAG Airflow, liens vers les outils). Tout est en **lecture seule** :
+compte Postgres `gold_lecture`, compte Airflow `portail` (rôle Viewer, mot de passe `AIRFLOW_PORTAIL_PASSWORD`, créé par
+`airflow/init.sh`), dossier `mlflow/` monté en `:ro`. API documentée sur http://localhost:8085/api/docs.
+
+**Prototype ETA temps réel** (page « Arrivées » du portail) : à partir du flux OpenSky, heure d'atterrissage prédite pour les
+avions de compagnies en approche. `python spark_jobs/train_eta.py` (entraînement sur les atterrissages observés, MLflow
+`skypulse_eta`) puis `python spark_jobs/predict_eta_live.py` (en continu, toutes les 60 s → Postgres `eta_live`).
+Logique dans `spark_jobs/eta_commun.py`.
+**Suivi des avions** (page « Suivi » du portail) : carte en direct des avions de compagnies, recherche d'un vol, trajectoire
+sur les 3 dernières heures (table Postgres `trajectoires`, tenue à jour par `predict_eta_live.py`).
+**Flux temps réel sur le Mac** : `scripts/temps_reel.sh demarrer | arreter | etat` (relance automatique, pas de mise en veille). Prototype : quelques heures de flux ne suffisent pas pour une précision fiable.
 
 ## Résultats ML
 

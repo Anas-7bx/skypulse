@@ -20,3 +20,45 @@ groups:
           severite: avertissement
         annotations:
           resume: "Spark Streaming a plus de 20 000 messages de retard sur Kafka"
+
+      - alert: StreamingArrete
+        expr: time() - streaming_dernier_lot_timestamp > 300 or absent(streaming_dernier_lot_timestamp)
+        for: 2m
+        labels:
+          severite: critique
+        annotations:
+          resume: "Spark Streaming n'a écrit aucun lot dans Delta depuis plus de 5 minutes"
+
+      - alert: ProducteurOpenSkyHorsLigne
+        expr: up{job="opensky_producer"} == 0
+        for: 2m
+        labels:
+          severite: critique
+        annotations:
+          resume: "Le producteur OpenSky ne répond plus (métriques injoignables)"
+
+      - alert: CreditsOpenSkyBas
+        expr: opensky_credits_restants < 200
+        for: 5m
+        labels:
+          severite: avertissement
+        annotations:
+          resume: "Moins de 200 crédits OpenSky restants aujourd'hui"
+
+  - name: prototype_eta
+    rules:
+      - alert: PredictionEtaArretee
+        expr: time() - eta_dernier_releve_timestamp > 600 or absent(eta_dernier_releve_timestamp)
+        for: 2m
+        labels:
+          severite: avertissement
+        annotations:
+          resume: "predict_eta_live.py n'a traité aucun relevé depuis plus de 10 minutes"
+
+      - alert: EtaMoinsBonQueDistanceVitesse
+        expr: eta_mae_reelle_minutes{methode="modele"} > on() eta_mae_reelle_minutes{methode="distance_vitesse"}
+        for: 30m
+        labels:
+          severite: avertissement
+        annotations:
+          resume: "En conditions réelles, le modèle ETA se trompe plus que l'estimation distance / vitesse : le réentraîner"

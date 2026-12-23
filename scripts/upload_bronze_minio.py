@@ -1,5 +1,6 @@
 """
-Copie les Parquet Bronze BTS de data/bronze/bts/ vers MinIO (bucket lakehouse).
+Copie les Parquet Bronze de data/bronze/ vers MinIO (bucket lakehouse) :
+bts/ (obligatoire) et weather/ (si scripts/fetch_weather.py a déjà été lancé).
 
 Relançable : un fichier déjà présent avec la même taille n'est pas renvoyé.
 
@@ -14,15 +15,15 @@ from dotenv import load_dotenv
 from pyarrow import fs
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "data" / "bronze" / "bts"
+BRONZE = ROOT / "data" / "bronze"
+DOSSIERS = ("bts", "weather")   # weather est facultatif
 BUCKET = "lakehouse"
 
 
 def main() -> int:
     load_dotenv(ROOT / ".env")
-    files = sorted(SOURCE.glob("*.parquet"))
-    if not files:
-        print(f"ERREUR : aucun Parquet dans {SOURCE}. Lance d'abord scripts/ingest_bts.py")
+    if not any((BRONZE / "bts").glob("*.parquet")):
+        print(f"ERREUR : aucun Parquet dans {BRONZE / 'bts'}. Lance d'abord scripts/ingest_bts.py")
         return 1
 
     scheme, _, host = os.environ["MINIO_ENDPOINT"].partition("://")
@@ -36,9 +37,20 @@ def main() -> int:
     )
     s3.create_dir(BUCKET)
 
+    for dossier in DOSSIERS:
+        files = sorted((BRONZE / dossier).glob("*.parquet"))
+        if not files:
+            print(f"{dossier} : aucun Parquet local, ignoré")
+            continue
+        if envoyer(s3, files, dossier):
+            return 1
+    return 0
+
+
+def envoyer(s3: fs.S3FileSystem, files: list[Path], dossier: str) -> int:
     sent = 0
     for f in files:
-        target = f"{BUCKET}/bronze/bts/{f.name}"
+        target = f"{BUCKET}/bronze/{dossier}/{f.name}"
         size = f.stat().st_size
         if s3.get_file_info(target).size == size:
             print(f"  déjà présent : {f.name}")
@@ -51,7 +63,7 @@ def main() -> int:
         sent += 1
         print(f"  envoyé : {f.name} ({size / 1e6:.1f} Mo)")
 
-    print(f"\n{len(files)} fichiers dans {BUCKET}/bronze/bts/ ({sent} envoyés)")
+    print(f"{len(files)} fichiers dans {BUCKET}/bronze/{dossier}/ ({sent} envoyés)\n")
     return 0
 
 

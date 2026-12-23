@@ -8,8 +8,13 @@ on ne connaît qu'une prévision.
 Un fichier par aéroport dans data/bronze/weather/ (heures en UTC). Un aéroport déjà
 téléchargé n'est pas redemandé : le script peut être relancé après une coupure.
 
-Usage : python scripts/fetch_weather.py
+Avec --dates-bronze, la période demandée se limite aux dates présentes dans Bronze BTS
+(un jour de marge de chaque côté) : plus rapide pour un test sur quelques mois. Un fichier
+déjà téléchargé n'est réutilisé que s'il couvre toute la période demandée.
+
+Usage : python scripts/fetch_weather.py [--dates-bronze]
 """
+import argparse
 import sys
 import time
 from pathlib import Path
@@ -34,8 +39,22 @@ def top_aeroports(n: int) -> list[str]:
     return vols.groupby(level=0).sum().nlargest(n).index.tolist()
 
 
-def telecharger(lat: float, lon: float) -> pd.DataFrame:
-    params = {"latitude": lat, "longitude": lon, "start_date": DEBUT, "end_date": FIN,
+def periode_bronze() -> tuple[str, str]:
+    """Première et dernière date de vol présentes dans Bronze, avec un jour de marge."""
+    dates = pd.concat([pd.read_parquet(f, columns=["FlightDate"]).FlightDate for f in BRONZE.glob("*.parquet")])
+    dates = pd.to_datetime(dates)
+    un_jour = pd.Timedelta(days=1)
+    return (dates.min() - un_jour).strftime("%Y-%m-%d"), (dates.max() + un_jour).strftime("%Y-%m-%d")
+
+
+def couvre(fichier: Path, debut: str, fin: str) -> bool:
+    """Vrai si le fichier déjà téléchargé contient toutes les heures de debut à fin."""
+    t = pd.read_parquet(fichier, columns=["time"]).time
+    return t.min() <= pd.Timestamp(debut) and t.max() >= pd.Timestamp(fin) + pd.Timedelta(hours=23)
+
+
+def telecharger(lat: float, lon: float, debut: str, fin: str) -> pd.DataFrame:
+    params = {"latitude": lat, "longitude": lon, "start_date": debut, "end_date": fin,
               "hourly": ",".join(VARIABLES), "timezone": "UTC"}
     for essai in range(6):
         try:
@@ -54,19 +73,25 @@ def telecharger(lat: float, lon: float) -> pd.DataFrame:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Météo Open-Meteo des aéroports les plus fréquentés")
+    parser.add_argument("--dates-bronze", action="store_true",
+                        help="limiter la période aux dates présentes dans data/bronze/bts")
+    args = parser.parse_args()
     codes = top_aeroports(N_AEROPORTS)
     if not codes:
         print(f"ERREUR : aucun Parquet dans {BRONZE}")
         return 1
+    debut, fin = periode_bronze() if args.dates_bronze else (DEBUT, FIN)
+    print(f"Période demandée : du {debut} au {fin}", flush=True)
     SORTIE.mkdir(parents=True, exist_ok=True)
     infos = airportsdata.load("IATA")
-    attendu = ((pd.Timestamp(FIN) - pd.Timestamp(DEBUT)).days + 1) * 24
+    attendu = ((pd.Timestamp(fin) - pd.Timestamp(debut)).days + 1) * 24
 
     for i, code in enumerate(codes, 1):
         fichier = SORTIE / f"{code}.parquet"
-        if fichier.exists():
+        if fichier.exists() and couvre(fichier, debut, fin):
             continue
-        df = telecharger(infos[code]["lat"], infos[code]["lon"])
+        df = telecharger(infos[code]["lat"], infos[code]["lon"], debut, fin)
         if len(df) != attendu:
             print(f"ERREUR : {code} a {len(df)} heures au lieu de {attendu}")
             return 1
