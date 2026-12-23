@@ -150,7 +150,15 @@ docker compose up -d --build
 
 Aucune nouvelle bibliothèque Python : `pip install -r requirements.txt` suffit. Le portail est sur http://localhost:8085.
 
-**4. Ce que le pull n'apporte pas.** Les données, les modèles et l'historique MLflow sont ignorés par Git : chacun garde les
+**4. Choisir où Airflow calcule.** La variable Airflow `mode_execution` (Admin > Variables) vaut `local` (calcul dans le
+conteneur Airflow, sur MinIO) ou `bureau` (calcul sur le PC de calcul en SSH via Tailscale). **Sans cette variable, Airflow
+prend `bureau`** : sans accès à ce PC, les tâches échouent aussitôt sur une erreur de connexion. Dans ce cas :
+
+```bash
+docker exec skypulse-airflow-scheduler airflow variables set mode_execution local
+```
+
+**5. Ce que le pull n'apporte pas.** Les données, les modèles et l'historique MLflow sont ignorés par Git : chacun garde les
 siens.
 
 | Élément | À faire |
@@ -161,7 +169,7 @@ siens.
 
 Sans modèle ETA, les pages « Arrivées » et « Suivi des avions » du portail restent vides ; les autres pages fonctionnent.
 
-**5. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les trois programmes, les relance
+**6. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les trois programmes, les relance
 automatiquement s'ils s'arrêtent et empêche la mise en veille. Ce script utilise `caffeinate`, propre à macOS, et ne fonctionne pas
 sous Windows : y lancer chaque programme dans son propre terminal, sans relance automatique.
 
