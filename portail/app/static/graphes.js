@@ -211,10 +211,15 @@
   }
 
   /* Bascule graphe <-> tableau sur une carte (accessibilité : les valeurs sont toujours lisibles) */
+  // Rappelable à chaque actualisation : le choix graphique / tableau est gardé sur le bouton, un seul gestionnaire
   function bascule(bouton, zone, dessinerGraphe, dessinerTableau) {
-    let enTableau = false;
-    const rendre = () => { enTableau ? dessinerTableau(zone) : dessinerGraphe(zone); bouton.textContent = enTableau ? "Graphique" : "Tableau"; };
-    bouton.addEventListener("click", () => { enTableau = !enTableau; rendre(); });
+    if (!bouton) { dessinerGraphe(zone); return; }
+    const rendre = () => {
+      const enTableau = bouton.dataset.mode === "tableau";
+      enTableau ? dessinerTableau(zone) : dessinerGraphe(zone);
+      bouton.textContent = enTableau ? "Graphique" : "Tableau";
+    };
+    bouton.onclick = () => { bouton.dataset.mode = bouton.dataset.mode === "tableau" ? "graphe" : "tableau"; rendre(); };
     rendre();
   }
 

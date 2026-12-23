@@ -160,6 +160,23 @@ Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dan
 - Portail : page **Arrivées (ETA)** (prochains atterrissages, charge par aéroport, modèle comparé à distance ÷ vitesse).
 - À refaire après une semaine de collecte continue : `python spark_jobs/train_eta.py` (aucun code à changer).
 
+## Étape 14 — Fiabilité, alertes, maintenance, précision réelle ✅
+- `scripts/temps_reel.sh demarrer|arreter|etat|journaux` : producteur, streaming, ETA et MLflow relancés 30 s après
+  tout arrêt (testé), `caffeinate` contre la veille. Démarrage à l'ouverture de session : `scripts/temps_reel.sh installer`.
+- Alertes : 7 règles Prometheus (flux, streaming, producteur, crédits, ETA arrêté, ETA moins bon que distance ÷ vitesse)
+  + bandeau d'alertes sur toutes les pages du portail (Prometheus, échecs Airflow, dérive, services hors ligne).
+- `scripts/maintenance_lakehouse.py` + DAG `maintenance_lakehouse` (02:30 UTC) : OPTIMIZE + VACUUM ;
+  premier passage Silver 1 056 -> 457 fichiers, Bronze 396 -> 172.
+- `spark_jobs/evaluer_eta.py` (toutes les 10 min) : prédictions comparées aux atterrissages observés ->
+  `gold/eta_evaluation` + Postgres `eta_evaluation_heure` ; premier bilan réel : 1,0 min d'erreur contre 2,8 min.
+
+## Étape 15 — Suivi des avions sur carte ✅
+- `predict_eta_live.py` tient à jour Postgres `trajectoires` (positions des avions de compagnies sur 3 h, ~280 000 lignes,
+  0,3 s par relevé ; remplissage complet au démarrage).
+- Portail : page **Suivi des avions** (carte Leaflet + fond OpenStreetMap, ~2 800 avions en direct, couleur selon
+  en vol / en approche / au sol ; recherche par indicatif ou compagnie ; trajectoire, profil d'altitude et ETA du vol choisi).
+  Routes `/api/suivi` et `/api/suivi/{icao24}`. La carte demande une connexion internet (Leaflet et tuiles).
+
 ## Incident du 23/12 — mise en veille du Mac
 - Couvercle fermé sur batterie : Mac en veille pendant la nuit. Le producteur OpenSky a survécu (il a seulement
   manqué des tours), mais le streaming Spark s'est arrêté à 09:50 sur une erreur S3 **403 Forbidden** lors de la

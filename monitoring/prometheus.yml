@@ -28,6 +28,11 @@ scrape_configs:
     static_configs:
       - targets: ["host.docker.internal:8002"]
 
+  # spark_jobs/predict_eta_live.py : prototype ETA (dernier relevé traité, avions en approche, erreur réelle)
+  - job_name: eta_live
+    static_configs:
+      - targets: ["host.docker.internal:8003"]
+
   # Métriques natives du driver Spark (interface web du job, port 4040)
   - job_name: spark_driver
     metrics_path: /metrics/prometheus

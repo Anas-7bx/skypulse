@@ -69,6 +69,7 @@ CIBLES = {
     "kafka": ("Kafka", "Bus de messages (topic opensky-states)", None),
     "opensky_producer": ("Producteur OpenSky", "API OpenSky -> Kafka, toutes les 90 s", None),
     "spark_streaming": ("Streaming Spark", "Kafka -> Delta Bronze / Silver, toutes les 30 s", "spark"),
+    "eta_live": ("Prédiction ETA", "Dernier relevé -> ETA des avions en approche, toutes les 60 s", None),
 }
 
 app = FastAPI(title="Portail SkyPulse", docs_url="/api/docs", redoc_url=None)
@@ -306,8 +307,54 @@ def arrivees():
                           "test": infos.get("test"), "importance": infos.get("importance", [])[:8],
                           "entraine_le": infos.get("entraine_le")}
     age = (datetime.now(timezone.utc).replace(tzinfo=None) - releve).total_seconds() if releve else None
+    try:   # précision mesurée sur les atterrissages réellement observés (evaluer_eta.py)
+        reel = gold('SELECT * FROM eta_evaluation_heure ORDER BY heure')
+    except HTTPException:
+        reel = []
     return {"releve": releve, "age_s": age, "avions": avions, "charge": charge, "modele": modele,
-            "aeroports": len(par_aeroport)}
+            "aeroports": len(par_aeroport), "reel": reel}
+
+
+# ---------------------------------------------------------------- suivi des avions (gold.trajectoires)
+
+@app.get("/api/suivi")
+def suivi():
+    """Dernière position de chaque avion de compagnie (dernier relevé), avec son ETA s'il est en approche."""
+    def calcul():
+        try:
+            lignes = gold('''SELECT t.icao24, t.callsign, t.compagnie, t.lat, t.lon, t.altitude_m, t.vitesse_kmh, t.cap,
+                                    t.vitesse_verticale_ms, t.au_sol, t.snapshot_time, e.aeroport, e.eta_min
+                             FROM trajectoires t
+                             LEFT JOIN eta_live e ON e.icao24 = t.icao24 AND e.snapshot_time = t.snapshot_time
+                             WHERE t.snapshot_time = (SELECT MAX(snapshot_time) FROM trajectoires)''')
+        except HTTPException:
+            lignes = []
+        releve = lignes[0]["snapshot_time"] if lignes else None
+        age = (datetime.now(timezone.utc).replace(tzinfo=None) - releve).total_seconds() if releve else None
+        cles = ["icao24", "callsign", "compagnie", "lat", "lon", "altitude_m", "vitesse_kmh", "cap", "au_sol", "aeroport", "eta_min"]
+        # Format compact (colonnes + lignes) : ~3 000 avions
+        return {"releve": releve, "age_s": age, "colonnes": cles, "avions": [[l[c] for c in cles] for l in lignes]}
+    return en_cache("suivi", 20, calcul)
+
+
+@app.get("/api/suivi/{icao24}")
+def suivi_avion(icao24: str):
+    """Trajectoire d'un avion sur les dernières heures (gold.trajectoires) et sa prédiction d'arrivée."""
+    if not icao24.isalnum() or len(icao24) > 16:
+        raise HTTPException(400, "identifiant invalide")
+    points = gold('''SELECT snapshot_time, lat, lon, altitude_m, vitesse_kmh, cap, vitesse_verticale_ms, au_sol, callsign, compagnie
+                     FROM trajectoires WHERE icao24 = %(i)s ORDER BY snapshot_time''', {"i": icao24})
+    if not points:
+        raise HTTPException(404, "avion absent des dernières heures")
+    try:
+        eta = gold('''SELECT aeroport, dist_km, eta_min, eta_naif_min, heure_atterrissage_prevue
+                      FROM eta_live WHERE icao24 = %(i)s''', {"i": icao24})
+    except HTTPException:
+        eta = []
+    dernier = points[-1]
+    return {"icao24": icao24, "callsign": dernier["callsign"], "compagnie": dernier["compagnie"], "dernier": dernier,
+            "eta": eta[0] if eta else None,
+            "trace": [[p["snapshot_time"], p["lat"], p["lon"], p["altitude_m"], p["vitesse_kmh"], p["au_sol"]] for p in points]}
 
 
 # ---------------------------------------------------------------- temps réel (Prometheus)
@@ -435,6 +482,54 @@ async def airflow():
         "executions": [{"id": r["dag_run_id"], "etat": r["state"], "debut": r.get("start_date"),
                         "fin": r.get("end_date"), "type": r.get("run_type")} for r in rs],
     } for d, rs in zip(dags, runs)]}
+
+
+@app.get("/api/alertes")
+async def alertes():
+    """Toutes les alertes en cours, de toutes les sources : Prometheus, Airflow, dérive du modèle, santé des services."""
+    liste: list[dict] = []
+    async with httpx.AsyncClient(timeout=5) as c:
+        try:
+            for a in (await c.get(f"{PROMETHEUS}/api/v1/alerts")).json()["data"]["alerts"]:
+                if a.get("state") != "firing":
+                    continue
+                critique = a["labels"].get("severite") == "critique"
+                liste.append({"niveau": "critique" if critique else "attention", "source": "Prometheus",
+                              "titre": a["labels"].get("alertname", "alerte"),
+                              "detail": a.get("annotations", {}).get("resume", ""), "depuis": a.get("activeAt"),
+                              "lien": "#/temps-reel"})
+        except (httpx.HTTPError, KeyError, ValueError):
+            liste.append({"niveau": "attention", "source": "Portail", "titre": "Prometheus injoignable",
+                          "detail": "Les alertes du flux temps réel ne peuvent pas être vérifiées.", "lien": "#/plateforme"})
+    try:
+        flux = await airflow()
+        for d in flux.get("dags", []):
+            r = d["executions"][0] if d["executions"] else None
+            if not d["en_pause"] and r and r["etat"] == "failed":
+                liste.append({"niveau": "critique", "source": "Airflow", "titre": f"Échec du DAG {d['id']}",
+                              "detail": f"Dernière exécution en échec ({r['id']}).", "depuis": r.get("debut"),
+                              "lien": "#/plateforme"})
+    except Exception:  # noqa: BLE001 - une source indisponible ne bloque pas les autres
+        pass
+    try:
+        derive = gold('''SELECT feature FROM drift_metrics
+                         WHERE alerte AND prediction_time = (SELECT MAX(prediction_time) FROM drift_metrics)''')
+        if derive:
+            liste.append({"niveau": "attention", "source": "Modèle", "titre": "Dérive des données",
+                          "detail": f"{len(derive)} variable(s) en alerte : " + ", ".join(r["feature"] for r in derive[:4]),
+                          "lien": "#/modele"})
+    except HTTPException:
+        pass
+    etat = await sante()
+    for s in etat["services"]:
+        if s["statut"] == "hors_ligne":
+            # Déjà signalé par Prometheus pour les services du flux : pas de doublon
+            if s["cle"] in ("opensky_producer", "spark_streaming") and any(a["source"] == "Prometheus" for a in liste):
+                continue
+            liste.append({"niveau": "critique", "source": "Plateforme", "titre": f"{s['nom']} hors ligne",
+                          "detail": s["detail"], "lien": "#/plateforme"})
+    liste.sort(key=lambda a: a["niveau"] != "critique")
+    return {"alertes": liste, "verifie_a": datetime.now(timezone.utc).isoformat()}
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

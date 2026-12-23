@@ -30,3 +30,6 @@ models/
 # Airflow
 airflow/logs/
 airflow/secrets/
+
+# Flux temps réel (scripts/temps_reel.sh)
+run/

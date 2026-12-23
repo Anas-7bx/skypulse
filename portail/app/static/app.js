@@ -406,6 +406,144 @@
     repeter(charger, 30000);
   }
 
+  // =====================================================================  SUIVI DES AVIONS (carte)
+  // Leaflet n'est chargé que sur cette page (CDN, version figée, contrôle d'intégrité)
+  let promesseLeaflet = null;
+  function chargerLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (promesseLeaflet) return promesseLeaflet;
+    promesseLeaflet = new Promise((ok, ko) => {
+      const css = document.createElement("link");
+      Object.assign(css, { rel: "stylesheet", href: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+        integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=", crossOrigin: "" });
+      const js = document.createElement("script");
+      Object.assign(js, { src: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+        integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=", crossOrigin: "" });
+      js.onload = () => ok(window.L);
+      js.onerror = () => { promesseLeaflet = null; ko(new Error("bibliothèque de carte (Leaflet) injoignable : connexion internet requise")); };
+      document.head.append(css, js);
+    });
+    return promesseLeaflet;
+  }
+  const etatSuivi = { choisi: null, recherche: "", compagnie: "" };
+
+  async function suiviPage() {
+    page.innerHTML = entete("Suivi des avions", "Position en direct des avions de compagnies américaines, à partir du flux OpenSky (relevé toutes les 90 s)") +
+      '<div class="grille g-4" id="tuiles"></div>' +
+      `<div class="suivi"><section class="carte"><div class="legende-carte">
+          <span><i style="background:${couleur("--serie-1")}"></i>En vol</span><span><i style="background:${couleur("--serie-2")}"></i>En approche (ETA prédit)</span>
+          <span><i style="background:${couleur("--encre-3")}"></i>Au sol</span><span class="texte-2">Cliquer sur un avion pour voir sa trajectoire</span></div>
+          <div class="carte-geo" id="carte-geo" role="application" aria-label="Carte des avions"></div></section>
+        <div class="panneau"><section class="carte" id="c-recherche"><div class="carte-tete"><div><h2>Trouver un vol</h2><div class="sous">Indicatif (ex. DAL, UAL1579) ou compagnie</div></div></div>
+          <div class="filtres" style="margin-bottom:10px"><input type="search" id="s-rech" placeholder="Indicatif…" aria-label="Rechercher un vol" style="flex:1">
+          <select id="s-cie" aria-label="Compagnie"><option value="">Toutes</option></select></div><div class="resultats" id="s-res"></div></section>
+          ${carte("c-vol", "Vol sélectionné", "", false, '<div class="vide">Aucun vol sélectionné.</div>')}</div></div>`;
+    par("s-rech").value = etatSuivi.recherche;
+
+    let L;
+    try { L = await chargerLeaflet(); } catch (err) { par("carte-geo").innerHTML = erreur(err); return; }
+    if (!document.getElementById("carte-geo")) return;   // page quittée pendant le chargement
+    // Fond OpenStreetMap (sans clé) ; en thème sombre, assombri par un filtre CSS (.carte-geo .tuiles-osm)
+    const carteL = L.map("carte-geo", { preferCanvas: true, worldCopyJump: true, zoomSnap: 0.25 });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 12, className: "tuiles-osm",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · positions OpenSky Network',
+    }).addTo(carteL);
+    carteL.invalidateSize();
+    carteL.fitBounds([[24.5, -125], [49.5, -66.5]], { padding: [8, 8] });
+    const rendu = L.canvas({ padding: 0.3, tolerance: 6 });
+    const coucheAvions = L.layerGroup().addTo(carteL);
+    const coucheTrace = L.layerGroup().addTo(carteL);
+    let avions = [];
+
+    const couleurAvion = (a) => (a.au_sol ? couleur("--encre-3") : a.eta_min != null ? couleur("--serie-2") : couleur("--serie-1"));
+    const libelle = (a) => `${e(a.callsign || a.icao24)} · ${e(a.compagnie)}`;
+
+    function dessinerAvions() {
+      coucheAvions.clearLayers();
+      const q = etatSuivi.recherche.trim().toUpperCase();
+      avions.forEach((a) => {
+        const visible = (!etatSuivi.compagnie || a.compagnie === etatSuivi.compagnie) && (!q || (a.callsign || "").includes(q));
+        if (!visible) return;
+        const choisi = a.icao24 === etatSuivi.choisi;
+        L.circleMarker([a.lat, a.lon], { renderer: rendu, radius: choisi ? 7 : a.au_sol ? 2.5 : 3.5, weight: choisi ? 2 : 0.8,
+          color: choisi ? couleur("--encre") : couleur("--surface"), fillColor: couleurAvion(a), fillOpacity: 0.95 })
+          .bindTooltip(`<b>${libelle(a)}</b><br>${a.au_sol ? "au sol" : `${nombre(a.altitude_m)} m · ${nombre(a.vitesse_kmh)} km/h`}${a.eta_min != null ? `<br>vers ${e(a.aeroport)} dans ${dec(a.eta_min, 0)} min` : ""}`, { direction: "top", offset: [0, -4] })
+          .on("click", () => choisir(a.icao24))
+          .addTo(coucheAvions);
+      });
+    }
+
+    function listeResultats() {
+      const q = etatSuivi.recherche.trim().toUpperCase();
+      const l = avions.filter((a) => (!etatSuivi.compagnie || a.compagnie === etatSuivi.compagnie) && (!q || (a.callsign || "").includes(q)))
+        .sort((a, b) => (a.callsign || "").localeCompare(b.callsign || ""));
+      par("s-res").innerHTML = (!q && !etatSuivi.compagnie) ? '<div class="texte-2">Taper un indicatif ou choisir une compagnie.</div>' :
+        l.slice(0, 50).map((a) => `<button data-icao="${e(a.icao24)}" aria-pressed="${a.icao24 === etatSuivi.choisi}"><span><b>${e(a.callsign || a.icao24)}</b> <small>${e(a.compagnie)}</small></span>
+          <small>${a.au_sol ? "au sol" : a.eta_min != null ? `→ ${e(a.aeroport)} · ${dec(a.eta_min, 0)} min` : `${nombre(a.altitude_m)} m`}</small></button>`).join("") +
+        (l.length > 50 ? `<div class="texte-2">… ${l.length - 50} autres : préciser la recherche</div>` : "") +
+        (!l.length ? '<div class="texte-2">Aucun avion ne correspond.</div>' : "");
+      par("s-res").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => choisir(b.dataset.icao, true)));
+    }
+
+    async function choisir(icao, centrer = false) {
+      etatSuivi.choisi = icao;
+      dessinerAvions(); listeResultats();
+      let v;
+      try { v = await api(`/api/suivi/${encodeURIComponent(icao)}`); } catch (err) { zone("c-vol").innerHTML = erreur(err); return; }
+      if (etatSuivi.choisi !== icao) return;
+      coucheTrace.clearLayers();
+      // Trajectoire découpée aux trous de plus de 10 min (avion hors couverture)
+      const morceaux = [[]];
+      v.trace.forEach((p, i) => {
+        if (i && new Date(p[0]) - new Date(v.trace[i - 1][0]) > 600000) morceaux.push([]);
+        morceaux[morceaux.length - 1].push([p[1], p[2]]);
+      });
+      morceaux.filter((m) => m.length > 1).forEach((m) => L.polyline(m, { color: couleur("--serie-1"), weight: 2, opacity: 0.9 }).addTo(coucheTrace));
+      const d = v.dernier;
+      if (centrer) carteL.setView([d.lat, d.lon], Math.max(carteL.getZoom(), 7));
+      const debut = v.trace[0][0], fin = v.trace[v.trace.length - 1][0];
+      zone("c-vol").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3 style="margin:0;font-size:20px">${e(v.callsign || v.icao24)}</h3>
+          <span>${d.au_sol ? statut("neutre", "Au sol") : v.eta ? statut("attention", "En approche") : statut("ok", "En vol")}</span></div>
+        <dl class="cles" style="margin:12px 0"><dt>Compagnie</dt><dd>${e(v.compagnie)}</dd><dt>Transpondeur</dt><dd>${e(v.icao24)}</dd>
+          <dt>Altitude</dt><dd>${nombre(d.altitude_m)} m</dd><dt>Vitesse sol</dt><dd>${nombre(d.vitesse_kmh)} km/h · cap ${nombre(d.cap)}°</dd>
+          <dt>Taux vertical</dt><dd>${dec(d.vitesse_verticale_ms, 1)} m/s</dd><dt>Dernier relevé</dt><dd>${e(heureFr(d.snapshot_time + "Z"))}</dd>
+          ${v.eta ? `<dt>Destination</dt><dd><b>${e(v.eta.aeroport)}</b> à ${dec(v.eta.dist_km, 0)} km</dd><dt>Atterrissage prévu</dt><dd><b>dans ${dec(v.eta.eta_min, 1)} min</b> (${e(new Date(v.eta.heure_atterrissage_prevue + "Z").toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }))} UTC)</dd>` : ""}
+        </dl><div class="sous">Profil d'altitude · ${v.trace.length} positions, ${e(heureFr(debut + "Z"))} → ${e(heureFr(fin + "Z"))}</div><div class="profil" id="profil"></div>`;
+      G.courbes(document.getElementById("profil"), { titre: "Altitude", hauteur: 150, aire: true, etiquetteFin: false,
+        series: [{ nom: "Altitude", couleur: couleur("--serie-1"), points: v.trace.filter((p) => p[3] != null).map((p) => ({ x: new Date(p[0] + "Z").getTime(), y: p[3] })) }],
+        formatY: (y) => `${dec(y / 1000, 0)} km`, formatBulleY: (y) => `${nombre(y)} m`,
+        formatX: (x) => new Date(x).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        formatBulleX: (x) => new Date(x).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) });
+    }
+
+    par("s-rech").addEventListener("input", (ev) => { etatSuivi.recherche = ev.target.value; dessinerAvions(); listeResultats(); });
+    par("s-cie").addEventListener("change", (ev) => { etatSuivi.compagnie = ev.target.value; dessinerAvions(); listeResultats(); });
+
+    const charger = async () => {
+      let d;
+      try { d = await api("/api/suivi"); } catch (err) { par("tuiles").innerHTML = erreur(err); return; }
+      avions = d.avions.map((r) => Object.fromEntries(d.colonnes.map((c, i) => [c, r[i]])));
+      const enVol = avions.filter((a) => !a.au_sol), approche = avions.filter((a) => a.eta_min != null);
+      const frais = d.age_s != null && d.age_s < 300;
+      par("tuiles").innerHTML =
+        tuile(frais ? statut("ok", "Positions à jour") : statut("critique", d.releve ? "Positions anciennes" : "Aucune position"), d.releve ? duree(d.age_s) : "—", "depuis le dernier relevé", "", "compacte") +
+        tuile("Avions de compagnies", nombre(avions.length), `${nombre(new Set(avions.map((a) => a.compagnie)).size)} compagnies`, "", "compacte") +
+        tuile("En vol", nombre(enVol.length), `${nombre(avions.length - enVol.length)} au sol`, "", "compacte") +
+        tuile("En approche", nombre(approche.length), "avec un atterrissage prédit", "", "compacte");
+      const sel = par("s-cie");
+      if (sel.options.length <= 1) {
+        [...new Set(avions.map((a) => a.compagnie))].sort().forEach((c) => sel.add(new Option(c, c)));
+        sel.value = etatSuivi.compagnie;
+      }
+      dessinerAvions(); listeResultats();
+      if (etatSuivi.choisi && avions.some((a) => a.icao24 === etatSuivi.choisi)) choisir(etatSuivi.choisi);
+      document.getElementById("maj").textContent = `Actualisé à ${new Date().toLocaleTimeString("fr-FR")}`;
+    };
+    await charger();
+    repeter(charger, 60000);
+  }
+
   // =====================================================================  ARRIVÉES (prototype ETA)
   const etatArr = { recherche: "", aeroport: "", page: 0 };
   async function arriveesPage() {
@@ -413,6 +551,7 @@
       '<div class="grille g-6" id="tuiles"></div>' +
       `<div class="grille">${carte("c-arr", "Prochains atterrissages")}</div>` +
       `<div class="grille g-2">${carte("c-charge", "Arrivées prévues par aéroport", "Avions en approche qui doivent se poser dans les 30 prochaines minutes", true)}${carte("c-eta-modele", "Le modèle ETA", "Comparé à l'estimation simple distance ÷ vitesse sol, sur les atterrissages les plus récents (jamais vus à l'entraînement)")}</div>` +
+      `<div class="grille">${carte("c-reel", "Précision mesurée en conditions réelles", "Chaque prédiction comparée à l'atterrissage observé ensuite · erreur moyenne par heure de prédiction, quand l'avion s'est posé à l'aéroport deviné", true)}</div>` +
       `<div class="grille">${carte("c-logique", "Comment ça marche")}</div>`;
     zone("c-logique").innerHTML = `<ol style="margin:0;padding-left:20px;line-height:1.7">
         <li><b>Approche</b> : avion de compagnie en vol, en descente (vitesse verticale &lt; −1,5 m/s) et sous 6 000 m.</li>
@@ -440,6 +579,7 @@
         (z) => G.barres(z, d.charge.map((c) => ({ nom: c.aeroport, valeur: c.dans_30, texte: `${c.dans_30}`,
           bulle: `<div class="t">${e(c.aeroport)}</div><div class="l"><span>Dans 15 min</span><b>${c.dans_15}</b></div><div class="l"><span>Dans 30 min</span><b>${c.dans_30}</b></div><div class="l"><span>En approche</span><b>${c.total}</b></div>` }))),
         (z) => G.tableau(z, [{ titre: "Aéroport", cle: "aeroport" }, { titre: "≤ 15 min", nb: true, cle: "dans_15" }, { titre: "≤ 30 min", nb: true, cle: "dans_30" }, { titre: "En approche", nb: true, cle: "total" }], d.charge));
+      reelArrivees(d.reel);
       if (!d.modele) { zone("c-eta-modele").innerHTML = '<div class="vide">Modèle non entraîné : lancer <code>python spark_jobs/train_eta.py</code>.</div>'; return; }
       const m = d.modele;
       const lignes = [["Erreur moyenne (MAE)", "mae_min", (v) => `${dec(v, 2)} min`], ["Erreur médiane", "mediane_min", (v) => `${dec(v, 2)} min`],
@@ -453,6 +593,31 @@
     };
     await charger();
     repeter(charger, 30000);
+  }
+
+  function reelArrivees(reel) {
+    const z = zone("c-reel");
+    if (!reel.length) { z.innerHTML = '<div class="vide">Pas encore d\'évaluation : elle est calculée toutes les 10 min par <code>predict_eta_live.py</code>.</div>'; return; }
+    const somme = (k) => reel.reduce((t, r) => t + (r[k] || 0), 0);
+    const pond = (k) => { let n = 0, t = 0; reel.forEach((r) => { if (r[k] != null) { n += r.destination_juste; t += r[k] * r.destination_juste; } }); return n ? t / n : null; };
+    const obs = somme("observees"), justes = somme("destination_juste");
+    const resume = `<div class="grille g-4" style="margin:0 0 16px">` +
+      tuile("Erreur moyenne réelle", pond("mae_min") == null ? "—" : dec(pond("mae_min"), 1), `min · contre ${dec(pond("mae_naif_min"), 1)} min en distance ÷ vitesse`, "", "compacte") +
+      tuile("Précision ±3 min", pct(pond("part_3min"), 0), `contre ${pct(pond("part_3min_naif"), 0)} en distance ÷ vitesse`, "", "compacte") +
+      tuile("Destination juste", obs ? pct(justes / obs, 0) : "—", `sur ${nombre(obs)} prédictions suivies d'un atterrissage`, "", "compacte") +
+      tuile("En attente", nombre(somme("en_attente")), `${nombre(somme("non_observees"))} atterrissage(s) jamais observé(s)`, "", "compacte") + "</div>";
+    const pts = (k) => reel.filter((r) => r[k] != null).map((r) => ({ x: new Date(r.heure + "Z").getTime(), y: r[k] }));
+    const fx = (x) => new Date(x).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+    const fbx = (x) => new Date(x).toLocaleString("fr-FR", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+    z.innerHTML = resume + '<div id="reel-graphe"></div>';
+    const g = document.getElementById("reel-graphe");
+    G.bascule(bouton("c-reel"), g,
+      (c) => G.courbes(c, { titre: "Erreur moyenne par heure", hauteur: 230, formatX: fx, formatBulleX: fbx, formatY: (v) => `${dec(v, 1)} min`,
+        series: [{ nom: "Modèle", couleur: couleur("--serie-1"), points: pts("mae_min") }, { nom: "Distance ÷ vitesse", couleur: couleur("--serie-2"), points: pts("mae_naif_min") }] }),
+      (c) => G.tableau(c, [{ titre: "Heure (UTC)", rendu: (r) => fbx(new Date(r.heure + "Z").getTime()) }, { titre: "Prédictions", nb: true, rendu: (r) => nombre(r.predictions) },
+        { titre: "Atterrissages observés", nb: true, rendu: (r) => nombre(r.observees) }, { titre: "Destination juste", nb: true, rendu: (r) => nombre(r.destination_juste) },
+        { titre: "Erreur modèle", nb: true, rendu: (r) => r.mae_min == null ? "—" : `${dec(r.mae_min, 2)} min` },
+        { titre: "Erreur distance ÷ vitesse", nb: true, rendu: (r) => r.mae_naif_min == null ? "—" : `${dec(r.mae_naif_min, 2)} min` }], reel.slice().reverse()));
   }
 
   function tableArrivees(avions) {
@@ -524,7 +689,7 @@
   }
 
   // =====================================================================  ROUTEUR
-  const ROUTES = { "/vue": vue, "/retards": retards, "/predictions": predictions, "/modele": modele, "/temps-reel": tempsReel, "/arrivees": arriveesPage, "/plateforme": plateforme };
+  const ROUTES = { "/vue": vue, "/retards": retards, "/predictions": predictions, "/modele": modele, "/temps-reel": tempsReel, "/suivi": suiviPage, "/arrivees": arriveesPage, "/plateforme": plateforme };
   function naviguer() {
     minuteries.forEach(clearInterval);
     minuteries = [];
@@ -541,6 +706,21 @@
     scrollTo(0, 0);
   }
   addEventListener("hashchange", naviguer);
+
+  // Bandeau d'alertes : toutes les sources (Prometheus, Airflow, dérive, services), sur toutes les pages
+  async function majAlertes() {
+    const cible = document.getElementById("alertes");
+    let d;
+    try { d = await api("/api/alertes"); } catch (_) { return; }
+    const l = d.alertes;
+    const max = 3;
+    cible.innerHTML = l.slice(0, max).map((a) => `<a class="alerte ${a.niveau}" href="${e(a.lien || "#/plateforme")}">${ICONES[a.niveau] || ICONES.attention}
+        <span><b>${e(a.titre)}</b>${a.detail ? ` <span class="det">— ${e(a.detail)}</span>` : ""}</span>
+        <span class="src">${a.niveau === "critique" ? "Critique" : "Attention"} · ${e(a.source)}${a.depuis ? ` · depuis ${e(heureFr(a.depuis))}` : ""}</span></a>`).join("") +
+      (l.length > max ? `<a class="alerte" href="#/plateforme">${ICONES.attention}<span>${l.length - max} autre(s) alerte(s)</span></a>` : "");
+  }
+  majAlertes();
+  setInterval(majAlertes, 30000);
 
   // Thème : clair / sombre, mémorisé
   const btnTheme = document.getElementById("theme");

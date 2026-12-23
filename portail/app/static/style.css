@@ -111,7 +111,19 @@ button, select, input { font: inherit; color: inherit; }
 }
 .nav-pied button:hover { color: #fff; }
 
+.principal { min-width: 0; }
 main { padding: 28px 32px 48px; min-width: 0; }
+#alertes:empty { display: none; }
+#alertes { padding: 16px 32px 0; display: grid; gap: 8px; }
+.alerte { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; border-radius: 8px; background: var(--surface);
+  border: 1px solid var(--bord); border-left: 3px solid var(--attention); color: var(--encre); text-decoration: none; }
+.alerte.critique { border-left-color: var(--critique); }
+.alerte:hover { background: var(--surface-2, var(--surface)); }
+.alerte svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: #c98a00; }
+.alerte.critique svg { color: var(--critique); }
+.alerte b { font-weight: 600; }
+.alerte .src { color: var(--encre-2); font-size: 12px; white-space: nowrap; margin-left: auto; padding-left: 12px; }
+.alerte .det { color: var(--encre-2); }
 .entete { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .entete h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.2px; }
 .entete p { margin: 0; color: var(--encre-2); }
@@ -133,6 +145,7 @@ main { padding: 28px 32px 48px; min-width: 0; }
   .app { grid-template-columns: 1fr; }
   .nav { position: static; height: auto; }
   main { padding: 20px 16px; }
+  #alertes { padding: 12px 16px 0; }
   .g-4, .g-6 { grid-template-columns: 1fr 1fr; }
 }
 .carte {
@@ -292,3 +305,22 @@ tr.mis-en-avant td { background: var(--accent-doux); }
 .outils-liens a span { color: var(--accent); font-size: 12px; overflow-wrap: anywhere; }
 .texte-2 { color: var(--encre-2); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+main:focus { outline: none; }
+
+/* Suivi des avions (carte Leaflet) */
+.suivi { display: grid; grid-template-columns: 1fr 340px; gap: 16px; }
+@media (max-width: 1100px) { .suivi { grid-template-columns: 1fr; } }
+.carte-geo { height: 640px; border-radius: 8px; overflow: hidden; border: 1px solid var(--bord); background: var(--fond); }
+.carte-geo .leaflet-container { font: inherit; background: var(--fond); }
+.carte-geo .tuiles-osm { filter: grayscale(0.6) brightness(1.04) contrast(0.92); }
+[data-theme="dark"] .carte-geo .tuiles-osm { filter: grayscale(1) invert(1) brightness(0.85) contrast(0.9); }
+.panneau { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.legende-carte { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--encre-2); margin-bottom: 10px; }
+.legende-carte i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1.5px solid var(--surface); box-shadow: 0 0 0 1px var(--bord); }
+.resultats { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.resultats button { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; border-radius: 6px;
+  border: 1px solid var(--bord); background: var(--surface); color: var(--encre); cursor: pointer; font: inherit; }
+.resultats button:hover, .resultats button[aria-pressed="true"] { border-color: var(--accent); }
+.resultats small { color: var(--encre-2); }
+.profil { margin-top: 10px; }
+
