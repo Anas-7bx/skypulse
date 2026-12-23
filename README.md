@@ -1,6 +1,6 @@
 # SkyPulse — Suivi des vols en temps réel et prédiction des retards
 
-Projet académique EMSI — *Processus décisionnel BigData* · ILYAS EDHOUM · 2026
+Projet académique EMSI — *Processus décisionnel BigData* · Anas Habachi · Ilyas Edhoum · 2026
 
 ## Présentation
 
