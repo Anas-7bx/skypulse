@@ -286,7 +286,8 @@ services:
     image: skypulse-portail:1.0
     container_name: skypulse-portail
     ports:
-      - "127.0.0.1:8085:8000"
+      # PORTAIL_ADRESSE=0.0.0.0 dans .env : portail ouvert aux autres appareils du même réseau (lecture seule)
+      - "${PORTAIL_ADRESSE:-127.0.0.1}:8085:8000"
     environment:
       GOLD_HOST: superset-db
       GOLD_LECTURE_PASSWORD: ${GOLD_LECTURE_PASSWORD:-}

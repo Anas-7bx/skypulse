@@ -17,6 +17,7 @@ Lancement : service « portail » de docker-compose.yml -> http://127.0.0.1:8085
 import asyncio
 import csv
 import json
+import math
 import os
 import sqlite3
 import time
@@ -337,6 +338,91 @@ def suivi():
     return en_cache("suivi", 20, calcul)
 
 
+# Avion et route prévue : API publique adsbdb (https://www.adsbdb.com, sans clé), mise en cache 12 h.
+# La route vient d'une base indexée par indicatif de vol : elle peut être périmée, d'où la vérification
+# par la position observée (champ « coherente »).
+ADSBDB = os.getenv("ADSBDB_URL", "https://api.adsbdb.com/v0")
+_adsbdb: dict[str, tuple[float, dict | None]] = {}
+
+
+def adsbdb(chemin: str) -> dict | None:
+    maintenant = time.time()
+    if chemin in _adsbdb and maintenant - _adsbdb[chemin][0] < 12 * 3600:
+        return _adsbdb[chemin][1]
+    try:
+        r = httpx.get(f"{ADSBDB}/{chemin}", timeout=4, headers={"User-Agent": "skypulse-portail"})
+        reponse = r.json().get("response") if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None                     # panne réseau : pas de mise en cache, on réessaiera
+    valeur = reponse if isinstance(reponse, dict) else None   # vol ou avion inconnu : « unknown ... »
+    _adsbdb[chemin] = (maintenant, valeur)
+    return valeur
+
+
+def distance_km(lat1, lon1, lat2, lon2) -> float:
+    p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    c = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(min(1, c)))
+
+
+def aeroports_par_code() -> dict[str, dict]:
+    def calcul():
+        lignes = gold('SELECT DISTINCT ON ("Origin") "Origin" AS code, airport_name AS nom, city AS ville, '
+                      'latitude AS lat, longitude AS lon FROM kpi_airport_monthly '
+                      'WHERE latitude IS NOT NULL ORDER BY "Origin", "Year" DESC, "Month" DESC')
+        return {l["code"]: l for l in lignes}
+    return en_cache("aeroports", 3600, calcul)
+
+
+def aeroport_proche(lat: float, lon: float, rayon_km: float = 12) -> dict | None:
+    meilleur = min(aeroports_par_code().values(), key=lambda a: distance_km(lat, lon, a["lat"], a["lon"]), default=None)
+    return meilleur if meilleur and distance_km(lat, lon, meilleur["lat"], meilleur["lon"]) <= rayon_km else None
+
+
+def infos_vol(icao24: str, callsign: str | None, trace: list[dict]) -> dict:
+    """Type d'avion, compagnie, route prévue (adsbdb) vérifiée par la position, départ observé (OpenSky)."""
+    avion = (adsbdb(f"aircraft/{icao24}") or {}).get("aircraft")
+    route = (adsbdb(f"callsign/{callsign}") or {}).get("flightroute") if callsign else None
+    dernier = trace[-1]
+    infos = {"avion": None, "compagnie": None, "numero_vol": None, "route": None, "depart_observe": None}
+    if avion:
+        infos["avion"] = {"modele": f'{avion.get("manufacturer") or ""} {avion.get("type") or ""}'.strip(),
+                          "type_oaci": avion.get("icao_type"), "immatriculation": avion.get("registration"),
+                          "proprietaire": avion.get("registered_owner")}
+    if route:
+        infos["compagnie"] = (route.get("airline") or {}).get("name")
+        infos["numero_vol"] = route.get("callsign_iata")
+        o, d = route.get("origin") or {}, route.get("destination") or {}
+        if o.get("latitude") is not None and d.get("latitude") is not None:
+            # Cohérente si l'avion est dans l'ellipse origine-destination (détour <= 20 % + 150 km)
+            direct = distance_km(o["latitude"], o["longitude"], d["latitude"], d["longitude"])
+            via = (distance_km(o["latitude"], o["longitude"], dernier["lat"], dernier["lon"])
+                   + distance_km(dernier["lat"], dernier["lon"], d["latitude"], d["longitude"]))
+            def fmt(a):
+                return {"code": a.get("iata_code"), "nom": a.get("name"), "ville": a.get("municipality"),
+                        "lat": a.get("latitude"), "lon": a.get("longitude")}
+            sur_le_trajet = via <= direct * 1.2 + 150
+            # ... et dans le bon sens : plus proche de la destination qu'il y a ~20 min (vols retour au même numéro)
+            avant = [p for p in trace if not p["au_sol"]
+                     and (dernier["snapshot_time"] - p["snapshot_time"]).total_seconds() >= 1200]
+            dans_le_sens = True
+            if avant and not dernier["au_sol"]:
+                p = avant[-1]
+                dans_le_sens = (distance_km(dernier["lat"], dernier["lon"], d["latitude"], d["longitude"])
+                                < distance_km(p["lat"], p["lon"], d["latitude"], d["longitude"]))
+            infos["route"] = {"origine": fmt(o), "destination": fmt(d), "coherente": sur_le_trajet and dans_le_sens,
+                              "sens_inverse": sur_le_trajet and not dans_le_sens, "distance_km": round(direct)}
+    # Départ observé : dernier point au sol avant le décollage le plus récent, s'il est dans l'historique (3 h)
+    for i in range(len(trace) - 1, 0, -1):
+        if trace[i - 1]["au_sol"] and not trace[i]["au_sol"]:
+            a = aeroport_proche(trace[i - 1]["lat"], trace[i - 1]["lon"])
+            if a:
+                infos["depart_observe"] = {"code": a["code"], "nom": a["nom"], "ville": a["ville"],
+                                           "heure": trace[i - 1]["snapshot_time"]}
+            break
+    return infos
+
+
 @app.get("/api/suivi/{icao24}")
 def suivi_avion(icao24: str):
     """Trajectoire d'un avion sur les dernières heures (gold.trajectoires) et sa prédiction d'arrivée."""
@@ -352,8 +438,10 @@ def suivi_avion(icao24: str):
     except HTTPException:
         eta = []
     dernier = points[-1]
+    if eta:
+        eta[0]["aeroport_infos"] = aeroports_par_code().get(eta[0]["aeroport"])
     return {"icao24": icao24, "callsign": dernier["callsign"], "compagnie": dernier["compagnie"], "dernier": dernier,
-            "eta": eta[0] if eta else None,
+            "eta": eta[0] if eta else None, "infos": infos_vol(icao24, dernier["callsign"], points),
             "trace": [[p["snapshot_time"], p["lat"], p["lon"], p["altitude_m"], p["vitesse_kmh"], p["au_sol"]] for p in points]}
 
 

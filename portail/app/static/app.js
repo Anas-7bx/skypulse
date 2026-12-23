@@ -27,6 +27,8 @@
     return `${dec(s / 3600, 1)} h`;
   };
   const couleur = (n) => G.css(n);
+  // Les outils (Airflow, MinIO...) n'écoutent que sur le Mac hôte : liens masqués pour les visiteurs du réseau
+  const surCeMac = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
 
   const ICONES = {
     ok: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6.5" stroke-width="1.5"/><path d="M5 8.2l2 2 4-4.2"/></svg>',
@@ -427,6 +429,28 @@
   }
   const etatSuivi = { choisi: null, recherche: "", compagnie: "" };
 
+  // Fiche « vol » : avion (adsbdb), numéro de vol, départ et arrivée avec la source de chaque information
+  function blocVol(v) {
+    const i = v.infos || {}, r = i.route, a = i.avion;
+    const aero = (x) => x ? `<b>${e(x.code)}</b> <span class="texte-2">${e(x.ville || x.nom || "")}</span>` : '<span class="texte-2">inconnu</span>';
+    let depart = null, sourceDepart = "", arrivee = null, sourceArrivee = "";
+    if (r && r.coherente) { depart = r.origine; sourceDepart = "route prévue, confirmée par la position"; }
+    else if (i.depart_observe) { depart = i.depart_observe; sourceDepart = `décollage observé à ${new Date(i.depart_observe.heure + "Z").toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`; }
+    if (v.eta) {
+      arrivee = { code: v.eta.aeroport, ville: v.eta.aeroport_infos && v.eta.aeroport_infos.ville };
+      sourceArrivee = r && r.coherente ? (r.destination.code === v.eta.aeroport ? "devinée par le modèle, conforme à la route prévue" : `devinée par le modèle (route prévue : ${e(r.destination.code)})`) : "devinée par le modèle en approche";
+    } else if (r && r.coherente) { arrivee = r.destination; sourceArrivee = "route prévue, confirmée par la position"; }
+    const avertissement = r && !r.coherente
+      ? `<p class="texte-2" style="margin:8px 0 0;font-size:13px">${ICONES.attention.replace("<svg", '<svg width="13" height="13" style="vertical-align:-2px;color:#c98a00"')} La base de routes annonce ${e(r.origine.code)} → ${e(r.destination.code)}, ${r.sens_inverse ? "mais l'avion vole dans le sens inverse" : "mais l'avion est loin de ce trajet"} : route non retenue (base périmée ou numéro de vol réutilisé).</p>` : "";
+    return `<div class="texte-2" style="margin-top:4px">${e(i.numero_vol || v.callsign || "")}${i.compagnie ? ` · ${e(i.compagnie)}` : ` · ${e(v.compagnie)}`}</div>
+      <div style="margin-top:6px">${a ? `<b>${e(a.modele || a.type_oaci || "")}</b>${a.immatriculation ? ` <span class="texte-2">· ${e(a.immatriculation)}</span>` : ""}` : '<span class="texte-2">Type d\'avion inconnu</span>'}</div>
+      <div class="route-vol">
+        <div><div class="sous">Départ</div><div class="aero">${aero(depart)}</div><small>${sourceDepart || "hors de l'historique (3 h)"}</small></div>
+        <div class="fleche" aria-hidden="true">→</div>
+        <div><div class="sous">Arrivée</div><div class="aero">${aero(arrivee)}</div><small>${sourceArrivee || "pas encore en approche"}</small></div>
+      </div>${avertissement}`;
+  }
+
   async function suiviPage() {
     page.innerHTML = entete("Suivi des avions", "Position en direct des avions de compagnies américaines, à partir du flux OpenSky (relevé toutes les 90 s)") +
       '<div class="grille g-4" id="tuiles"></div>' +
@@ -500,19 +524,29 @@
         morceaux[morceaux.length - 1].push([p[1], p[2]]);
       });
       morceaux.filter((m) => m.length > 1).forEach((m) => L.polyline(m, { color: couleur("--serie-1"), weight: 2, opacity: 0.9 }).addTo(coucheTrace));
+      // Route prévue (adsbdb) en pointillés, seulement si la position observée la confirme
+      const r = v.infos && v.infos.route;
+      if (r && r.coherente) {
+        L.polyline([[r.origine.lat, r.origine.lon], [r.destination.lat, r.destination.lon]],
+          { color: couleur("--encre-3"), weight: 1.5, dashArray: "5 6", opacity: 0.9 }).addTo(coucheTrace);
+        [r.origine, r.destination].forEach((a) => L.circleMarker([a.lat, a.lon], { radius: 5, weight: 2, color: couleur("--encre"), fillColor: couleur("--surface"), fillOpacity: 1 })
+          .bindTooltip(`<b>${e(a.code)}</b> · ${e(a.ville || a.nom)}`, { permanent: true, direction: "right", offset: [6, 0], className: "etiquette-aeroport" }).addTo(coucheTrace));
+      }
       const d = v.dernier;
       if (centrer) carteL.setView([d.lat, d.lon], Math.max(carteL.getZoom(), 7));
       const debut = v.trace[0][0], fin = v.trace[v.trace.length - 1][0];
       zone("c-vol").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3 style="margin:0;font-size:20px">${e(v.callsign || v.icao24)}</h3>
           <span>${d.au_sol ? statut("neutre", "Au sol") : v.eta ? statut("attention", "En approche") : statut("ok", "En vol")}</span></div>
-        <dl class="cles" style="margin:12px 0"><dt>Compagnie</dt><dd>${e(v.compagnie)}</dd><dt>Transpondeur</dt><dd>${e(v.icao24)}</dd>
+        ${blocVol(v)}
+        <dl class="cles" style="margin:12px 0"><dt>Transpondeur</dt><dd>${e(v.icao24)}</dd>
           <dt>Altitude</dt><dd>${nombre(d.altitude_m)} m</dd><dt>Vitesse sol</dt><dd>${nombre(d.vitesse_kmh)} km/h · cap ${nombre(d.cap)}°</dd>
           <dt>Taux vertical</dt><dd>${dec(d.vitesse_verticale_ms, 1)} m/s</dd><dt>Dernier relevé</dt><dd>${e(heureFr(d.snapshot_time + "Z"))}</dd>
           ${v.eta ? `<dt>Destination</dt><dd><b>${e(v.eta.aeroport)}</b> à ${dec(v.eta.dist_km, 0)} km</dd><dt>Atterrissage prévu</dt><dd><b>dans ${dec(v.eta.eta_min, 1)} min</b> (${e(new Date(v.eta.heure_atterrissage_prevue + "Z").toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }))} UTC)</dd>` : ""}
         </dl><div class="sous">Profil d'altitude · ${v.trace.length} positions, ${e(heureFr(debut + "Z"))} → ${e(heureFr(fin + "Z"))}</div><div class="profil" id="profil"></div>`;
       G.courbes(document.getElementById("profil"), { titre: "Altitude", hauteur: 150, aire: true, etiquetteFin: false,
-        series: [{ nom: "Altitude", couleur: couleur("--serie-1"), points: v.trace.filter((p) => p[3] != null).map((p) => ({ x: new Date(p[0] + "Z").getTime(), y: p[3] })) }],
-        formatY: (y) => `${dec(y / 1000, 0)} km`, formatBulleY: (y) => `${nombre(y)} m`,
+        series: [{ nom: "Altitude", couleur: couleur("--serie-1"), // altitude barométrique parfois < 0 au sol (effet de la pression) : ramenée à 0
+          points: v.trace.filter((p) => p[3] != null).map((p) => ({ x: new Date(p[0] + "Z").getTime(), y: Math.max(0, p[3]) })) }],
+        formatY: (y) => `${dec(y / 1000, y % 1000 ? 1 : 0)} km`, formatBulleY: (y) => `${nombre(y)} m`,
         formatX: (x) => new Date(x).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
         formatBulleX: (x) => new Date(x).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) });
     }
@@ -664,7 +698,7 @@
       zone("c-services").innerHTML = `<div class="services">${s.services.map((x) => `<div class="service">
           <div class="haut"><b>${e(x.nom)}</b>${statut(...STATUT_SERVICE[x.statut])}</div>
           <div class="role">${e(x.role)}</div><div class="detail">${e(x.detail)}</div>
-          ${x.lien ? `<a href="${e(x.lien)}" target="_blank" rel="noopener">Ouvrir ↗</a>` : ""}</div>`).join("")}</div>
+          ${x.lien && surCeMac ? `<a href="${e(x.lien)}" target="_blank" rel="noopener">Ouvrir ↗</a>` : ""}</div>`).join("")}</div>
         <p class="texte-2" style="margin:12px 0 0">Vérifié à ${new Date(s.verifie_a).toLocaleTimeString("fr-FR")}</p>`;
     }).catch((err) => { zone("c-services").innerHTML = erreur(err); });
     const chargerDags = () => api("/api/airflow").then((a) => {
@@ -680,6 +714,10 @@
     chargerServices();
     chargerDags();
     repeter(chargerServices, 30000);
+    if (!surCeMac) {
+      zone("c-outils").innerHTML = '<p class="texte-2" style="margin:0">Les outils d\'administration (Airflow, MinIO, Grafana, MLflow, Superset…) ne sont accessibles que depuis le Mac qui héberge la plateforme. Ce portail est en lecture seule.</p>';
+      return;
+    }
     const l = await api("/api/liens").catch(() => ({}));
     const outils = [["superset", "Superset", "Dashboard métier « Suivi des retards vols »"], ["airflow", "Airflow", "Orchestration des pipelines"],
       ["grafana", "Grafana", "Supervision du flux temps réel"], ["mlflow", "MLflow", "Expériences et registre des modèles"],
