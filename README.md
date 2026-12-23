@@ -120,6 +120,57 @@ python superset/roles.py                           # 3 rôles Superset + comptes
 
 Ensuite, Airflow refait toute la chaîne batch chaque jour (DAG `pipeline_vols_daily`) : il suffit d'activer le DAG dans l'interface.
 
+## Mettre à jour une installation existante
+
+Pour qui a déjà le projet installé et récupère les ajouts de la reprise sur macOS : portail web, prototype ETA, suivi des
+avions sur carte, alertes, maintenance du lakehouse.
+
+**1. Récupérer le code.** Une fois la Pull Request fusionnée, `git switch main` puis `git pull`. Avant la fusion, la branche
+se trouve sur le fork d'Ilyas :
+
+```bash
+git fetch https://github.com/ILyas394/skypulse.git feat/reprise-locale-macos:feat/reprise-locale-macos
+git switch feat/reprise-locale-macos
+```
+
+**2. Compléter `.env`** avec les variables apparues dans `.env.example` (`.env` n'est jamais sur GitHub) :
+
+```
+AIRFLOW_PORTAIL_PASSWORD=<mot de passe au choix>   # compte Airflow en lecture seule du portail
+AIRFLOW_SPARK_DRIVER_MEMORY=3g                     # 1500m si Docker dispose de moins de 8 Go
+PORTAIL_ADRESSE=127.0.0.1                          # 0.0.0.0 pour ouvrir le portail au réseau local
+```
+
+**3. Reconstruire et relancer les services.** Cette commande crée le conteneur du portail, relance `airflow-init` (création du
+compte `portail`) et recharge Prometheus (nouvelles alertes) :
+
+```bash
+docker compose up -d --build
+```
+
+Aucune nouvelle bibliothèque Python : `pip install -r requirements.txt` suffit. Le portail est sur http://localhost:8085.
+
+**4. Ce que le pull n'apporte pas.** Les données, les modèles et l'historique MLflow sont ignorés par Git : chacun garde les
+siens.
+
+| Élément | À faire |
+|---|---|
+| Lakehouse (MinIO, `data/`) | Rejouer la chaîne batch : DAG `pipeline_vols_daily`, ou les commandes de « Charger les données » |
+| Modèle ETA (`models/eta_arrivee/`) | Laisser tourner le flux OpenSky quelques heures, puis `python spark_jobs/train_eta.py` |
+| Tables Postgres `eta_live`, `eta_evaluation_heure`, `trajectoires` | Créées au premier lancement de `python spark_jobs/predict_eta_live.py` |
+
+Sans modèle ETA, les pages « Arrivées » et « Suivi des avions » du portail restent vides ; les autres pages fonctionnent.
+
+**5. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les trois programmes, les relance
+automatiquement s'ils s'arrêtent et empêche la mise en veille. Ce script utilise `caffeinate`, propre à macOS, et ne fonctionne pas
+sous Windows : y lancer chaque programme dans son propre terminal, sans relance automatique.
+
+```bash
+python scripts/ingest_opensky.py               # terminal 1 : OpenSky -> Kafka
+python spark_jobs/bronze_to_silver_opensky.py  # terminal 2 : Kafka -> Delta Bronze/Silver
+python spark_jobs/predict_eta_live.py          # terminal 3 : prédictions ETA et trajectoires, toutes les 60 s
+```
+
 ## Commandes de démonstration
 
 **Flux temps réel** (deux terminaux) :
