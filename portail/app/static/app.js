@@ -493,7 +493,7 @@
         L.circleMarker([a.lat, a.lon], { renderer: rendu, radius: choisi ? 7 : a.au_sol ? 2.5 : 3.5, weight: choisi ? 2 : 0.8,
           color: choisi ? couleur("--encre") : couleur("--surface"), fillColor: couleurAvion(a), fillOpacity: 0.95 })
           .bindTooltip(`<b>${libelle(a)}</b><br>${a.au_sol ? "au sol" : `${nombre(a.altitude_m)} m · ${nombre(a.vitesse_kmh)} km/h`}${a.eta_min != null ? `<br>vers ${e(a.aeroport)} dans ${dec(a.eta_min, 0)} min` : ""}`, { direction: "top", offset: [0, -4] })
-          .on("click", () => choisir(a.icao24))
+          .on("click", () => choisir(a.icao24, true))
           .addTo(coucheAvions);
       });
     }
@@ -533,7 +533,14 @@
           .bindTooltip(`<b>${e(a.code)}</b> · ${e(a.ville || a.nom)}`, { permanent: true, direction: "right", offset: [6, 0], className: "etiquette-aeroport" }).addTo(coucheTrace));
       }
       const d = v.dernier;
-      if (centrer) carteL.setView([d.lat, d.lon], Math.max(carteL.getZoom(), 7));
+      if (centrer) {
+        // Cadrage sur tout le vol : trajectoire du vol en cours, route prévue confirmée, destination devinée
+        const zoneVol = L.latLngBounds(morceaux[morceaux.length - 1].concat([[d.lat, d.lon]]));
+        if (r && r.coherente) zoneVol.extend([[r.origine.lat, r.origine.lon], [r.destination.lat, r.destination.lon]]);
+        const dest = v.eta && v.eta.aeroport_infos;
+        if (dest) zoneVol.extend([dest.lat, dest.lon]);
+        carteL.flyToBounds(zoneVol, { padding: [40, 40], maxZoom: 8, duration: 0.6 });
+      }
       const debut = v.trace[0][0], fin = v.trace[v.trace.length - 1][0];
       zone("c-vol").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3 style="margin:0;font-size:20px">${e(v.callsign || v.icao24)}</h3>
           <span>${d.au_sol ? statut("neutre", "Au sol") : v.eta ? statut("attention", "En approche") : statut("ok", "En vol")}</span></div>
