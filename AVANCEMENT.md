@@ -1,6 +1,6 @@
 # AVANCEMENT — SkyPulse (reprise locale sur macOS)
 
-Dernière mise à jour : 2026-12-22
+Dernière mise à jour : 2026-12-23
 
 ## Contexte
 - Fork cloné : https://github.com/ILyas394/skypulse.git, branche `main` (commit `e885aba`), dans `~/Desktop/Projet Big Data`.
@@ -127,8 +127,37 @@ Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dan
   repris depuis le début du topic). Ancien journal : `logs/opensky_streaming_local.log`.
 - Interface MLflow : `mlflow ui --backend-store-uri sqlite:///$PWD/mlflow/mlflow.db --port 5001` (5000 pris par AirPlay).
 
-## Reste à faire
-- Activer le DAG `pipeline_vols_daily` dans Airflow si on veut l'exécution quotidienne.
+## Étape 11 — Orchestration Airflow ✅
+- Variable Airflow **`mode_execution=local`** (le mode `bureau` passe par SSH sur le PC Windows du collègue, indisponible ici).
+- `.env` : `MLFLOW_DIR_HOTE="/Users/ilyass/Desktop/Projet Big Data/mlflow"` puis image Airflow reconstruite
+  (lien vers `/opt/skypulse/mlflow` pour que `predict_upcoming` retrouve le modèle enregistré sur le Mac).
+- 1ʳᵉ exécution : `silver_to_gold_kpi` en **OutOfMemoryError** (Spark limité à 1500m dans le conteneur, KPI sur 24 mois).
+  Corrigé : `docker-compose.yml` lit `AIRFLOW_SPARK_DRIVER_MEMORY` (défaut 1500m inchangé), `.env` = `4g`, puis `3g` le 23/12 (4g provoquait un OOM du conteneur).
+- 2ᵉ exécution (manuelle, mois 2024-12) : **10/10 tâches en succès**, ~8 min.
+- `pipeline_vols_daily` est **activé** : il tourne chaque jour à 03:00 UTC tant que Docker est lancé.
+  `retrain_weekly` et `maintenance_rgpd` restent en pause (`retrain_weekly` exige le GPU du PC bureau).
+
+## Reste à faire (facultatif, pour le rapport)
+- Relancer `train_model_baseline.py` (LogReg, RF) et `train_model_gbt.py` sur nos données ; XGBoost sans `--meteo`
+  pour mesurer l'apport de la météo.
+
+## Étape 12 — Portail web SkyPulse ✅
+- Nouveau service Docker **`portail`** → **http://127.0.0.1:8085** (code dans `portail/` : FastAPI + HTML/CSS/JS sans framework).
+- Pages : vue d'ensemble · retards (filtres) · vols à risque · modèle (MLflow + dérive) · temps réel (Prometheus) · plateforme.
+- Lecture seule : Postgres `gold_lecture`, compte Airflow **`portail` (Viewer)** créé (`AIRFLOW_PORTAIL_PASSWORD` dans `.env`,
+  aussi créé par `airflow/init.sh` pour une installation neuve), `./mlflow` monté en `:ro`.
+- Vérifié dans Chrome (clair et sombre) : 6 pages, 9 routes API en 200, 10 services sur 10 en ligne, aucune erreur console.
+
+## Incident du 23/12 — mise en veille du Mac
+- Couvercle fermé sur batterie : Mac en veille pendant la nuit. Le producteur OpenSky a survécu (il a seulement
+  manqué des tours), mais le streaming Spark s'est arrêté à 09:50 sur une erreur S3 **403 Forbidden** lors de la
+  lecture du checkpoint (sans doute un décalage d'horloge entre le Mac et MinIO au réveil).
+- Relancé le 23/12 à 15:53 : reprise au lot 75 grâce au checkpoint (167 842 messages Kafka rattrapés, rien de perdu).
+- Pour éviter : brancher le Mac et lancer `caffeinate -dis` dans un terminal pendant la collecte.
+- **Le DAG `pipeline_vols_daily` de 03:00 a aussi échoué** (vu grâce au portail) : tâches ralenties par la veille
+  (features en 72 min au lieu de 20 s, « Failed to report terminal task state to supervisor »), puis `silver_to_gold_kpi`
+  en erreur py4j (JVM tuée) ; `docker inspect` du scheduler : `OOMKilled=true`. 4g de Spark dans le conteneur est trop
+  pour la VM Docker (7,7 Go) quand toute la stack tourne → corrigé : `AIRFLOW_SPARK_DRIVER_MEMORY=3g`.
 
 ## Notes pour reprendre
 - Toujours lancer les scripts **depuis la racine du projet** (`ingest_bts.py` utilise des chemins relatifs `./data/...`).

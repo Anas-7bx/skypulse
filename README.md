@@ -135,6 +135,7 @@ python spark_jobs/bronze_to_silver_opensky.py       # terminal 2 : Kafka -> Delt
 
 | Interface | URL | Identifiant |
 |---|---|---|
+| **Portail SkyPulse** — point d'entrée unique (KPI, vols à risque, modèle, temps réel, état des services) | http://localhost:8085 | — (lecture seule) |
 | Superset — dashboard « Suivi des retards vols » | http://localhost:8089/superset/dashboard/suivi-retards-vols/ | `admin` / `SUPERSET_ADMIN_PASSWORD` |
 | Grafana — « Pipeline Temps Réel » | http://localhost:3000 | `admin` / `GRAFANA_ADMIN_PASSWORD` |
 | Airflow | http://localhost:8088 | `admin` / `AIRFLOW_ADMIN_PASSWORD` |
@@ -142,6 +143,13 @@ python spark_jobs/bronze_to_silver_opensky.py       # terminal 2 : Kafka -> Delt
 | Kafka UI | http://localhost:8080 | — |
 | MinIO (console) | http://localhost:9001 | `MINIO_ROOT_USER` |
 | Prometheus | http://localhost:9090 | — |
+
+**Portail SkyPulse** (`portail/`, service `portail` de `docker-compose.yml`) : FastAPI + interface web sans dépendance externe,
+thème clair / sombre. Six pages : vue d'ensemble, retards (filtres année / mois / compagnie), vols à risque (`predictions_live`),
+modèle (MLflow : métriques, importance des features, réglages testés, dérive PSI), temps réel (métriques Prometheus du flux
+OpenSky) et plateforme (santé des 10 services, exécutions des DAG Airflow, liens vers les outils). Tout est en **lecture seule** :
+compte Postgres `gold_lecture`, compte Airflow `portail` (rôle Viewer, mot de passe `AIRFLOW_PORTAIL_PASSWORD`, créé par
+`airflow/init.sh`), dossier `mlflow/` monté en `:ro`. API documentée sur http://localhost:8085/api/docs.
 
 ## Résultats ML
 
