@@ -148,6 +148,18 @@ Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dan
   aussi créé par `airflow/init.sh` pour une installation neuve), `./mlflow` monté en `:ro`.
 - Vérifié dans Chrome (clair et sombre) : 6 pages, 9 routes API en 200, 10 services sur 10 en ligne, aucune erreur console.
 
+## Étape 13 — Prototype ETA temps réel (OpenSky) ✅
+- But : montrer la logique d'une prédiction en temps réel (précision non visée, ~4 h de flux seulement).
+- `spark_jobs/eta_commun.py` : approche (en descente, < 6 000 m), destination devinée (aéroport le plus proche dans l'axe,
+  écart de cap ≤ 30°, ≤ 300 km, 355 aéroports de `kpi_airport_monthly`), features, atterrissages observés (en vol → au sol ≤ 10 km).
+- `spark_jobs/train_eta.py` : 3 484 atterrissages, 30 821 positions en approche ; découpage temporel 70/30.
+  Test : **XGBoost MAE 1,62 min (85 % à ±3 min) contre 5,00 min (49 %) pour distance ÷ vitesse** ;
+  destination juste pour 70 % des positions, 99 % des vols au dernier relevé. MLflow : expérience `skypulse_eta`.
+- `spark_jobs/predict_eta_live.py` : toutes les 60 s, dernier relevé → Postgres `eta_live` + Delta `gold/eta_predictions`
+  (≈ 300 avions en approche vers ≈ 115 aéroports par relevé, 6 s de calcul). Journal : `logs/eta_live.log`.
+- Portail : page **Arrivées (ETA)** (prochains atterrissages, charge par aéroport, modèle comparé à distance ÷ vitesse).
+- À refaire après une semaine de collecte continue : `python spark_jobs/train_eta.py` (aucun code à changer).
+
 ## Incident du 23/12 — mise en veille du Mac
 - Couvercle fermé sur batterie : Mac en veille pendant la nuit. Le producteur OpenSky a survécu (il a seulement
   manqué des tours), mais le streaming Spark s'est arrêté à 09:50 sur une erreur S3 **403 Forbidden** lors de la
@@ -158,6 +170,7 @@ Identifiants : utilisateur `admin` (ou `skypulse` pour MinIO), mots de passe dan
   (features en 72 min au lieu de 20 s, « Failed to report terminal task state to supervisor »), puis `silver_to_gold_kpi`
   en erreur py4j (JVM tuée) ; `docker inspect` du scheduler : `OOMKilled=true`. 4g de Spark dans le conteneur est trop
   pour la VM Docker (7,7 Go) quand toute la stack tourne → corrigé : `AIRFLOW_SPARK_DRIVER_MEMORY=3g`.
+  Test le 23/12 à 16:33 UTC (exécution manuelle) : **10/10 tâches en succès en 2 min 24**, KPI en 37 s, `OOMKilled=false`.
 
 ## Notes pour reprendre
 - Toujours lancer les scripts **depuis la racine du projet** (`ingest_bts.py` utilise des chemins relatifs `./data/...`).

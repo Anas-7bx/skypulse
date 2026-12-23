@@ -274,6 +274,42 @@ def modele():
     return en_cache("modele", 120, calcul)
 
 
+@app.get("/api/arrivees")
+def arrivees():
+    """Prototype ETA : avions en approche (gold.eta_live, écrit par predict_eta_live.py) et modèle (MLflow skypulse_eta)."""
+    try:
+        avions = gold('''SELECT snapshot_time, icao24, callsign, compagnie, aeroport, dist_km, altitude_m, vitesse_kmh,
+                                vitesse_verticale_ms, eta_min, eta_naif_min, heure_atterrissage_prevue
+                         FROM eta_live ORDER BY eta_min''')
+    except HTTPException:
+        avions = []          # table pas encore créée (predict_eta_live.py jamais lancé) ou remplacée à l'instant
+    releve = avions[0]["snapshot_time"] if avions else None
+    par_aeroport: dict[str, dict] = {}
+    for a in avions:
+        p = par_aeroport.setdefault(a["aeroport"], {"aeroport": a["aeroport"], "dans_15": 0, "dans_30": 0, "total": 0})
+        p["total"] += 1
+        p["dans_15"] += a["eta_min"] <= 15
+        p["dans_30"] += a["eta_min"] <= 30
+    charge = sorted(par_aeroport.values(), key=lambda p: (-p["dans_30"], -p["total"]))[:15]
+    modele = None
+    if MLFLOW_DB.exists():
+        with _mlflow() as db:
+            run = db.execute('''SELECT r.run_uuid FROM runs r JOIN experiments e ON e.experiment_id = r.experiment_id
+                                WHERE e.name = 'skypulse_eta' AND r.status = 'FINISHED'
+                                ORDER BY r.start_time DESC LIMIT 1''').fetchone()
+            if run:
+                metriques = {r["key"]: r["value"] for r in db.execute(
+                    "SELECT key, value FROM latest_metrics WHERE run_uuid = ?", (run["run_uuid"],))}
+                fichier = MLFLOW_ARTIFACTS / run["run_uuid"] / "artifacts" / "infos.json"
+                infos = json.loads(fichier.read_text()) if fichier.exists() else {}
+                modele = {"run_id": run["run_uuid"], "metriques": metriques, "donnees": infos.get("donnees"),
+                          "test": infos.get("test"), "importance": infos.get("importance", [])[:8],
+                          "entraine_le": infos.get("entraine_le")}
+    age = (datetime.now(timezone.utc).replace(tzinfo=None) - releve).total_seconds() if releve else None
+    return {"releve": releve, "age_s": age, "avions": avions, "charge": charge, "modele": modele,
+            "aeroports": len(par_aeroport)}
+
+
 # ---------------------------------------------------------------- temps réel (Prometheus)
 
 async def prom_instant(client: httpx.AsyncClient, requete: str) -> float | None:

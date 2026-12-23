@@ -406,6 +406,88 @@
     repeter(charger, 30000);
   }
 
+  // =====================================================================  ARRIVÉES (prototype ETA)
+  const etatArr = { recherche: "", aeroport: "", page: 0 };
+  async function arriveesPage() {
+    page.innerHTML = entete("Arrivées en temps réel", 'Prototype : heure d\'atterrissage prédite pour les avions de compagnies en approche, à partir du flux OpenSky <span class="pastille bleu">prototype</span>') +
+      '<div class="grille g-6" id="tuiles"></div>' +
+      `<div class="grille">${carte("c-arr", "Prochains atterrissages")}</div>` +
+      `<div class="grille g-2">${carte("c-charge", "Arrivées prévues par aéroport", "Avions en approche qui doivent se poser dans les 30 prochaines minutes", true)}${carte("c-eta-modele", "Le modèle ETA", "Comparé à l'estimation simple distance ÷ vitesse sol, sur les atterrissages les plus récents (jamais vus à l'entraînement)")}</div>` +
+      `<div class="grille">${carte("c-logique", "Comment ça marche")}</div>`;
+    zone("c-logique").innerHTML = `<ol style="margin:0;padding-left:20px;line-height:1.7">
+        <li><b>Approche</b> : avion de compagnie en vol, en descente (vitesse verticale &lt; −1,5 m/s) et sous 6 000 m.</li>
+        <li><b>Destination devinée</b> : l'aéroport le plus proche situé dans l'axe de l'avion (écart de cap ≤ 30°, à moins de 300 km).</li>
+        <li><b>ETA</b> : un modèle XGBoost prédit les minutes restantes à partir de la distance, de l'écart de cap, de l'altitude, des vitesses, de l'heure et de l'aéroport.</li>
+        <li><b>Apprentissage</b> : la réponse est l'atterrissage réellement observé dans OpenSky (avion en vol puis au sol près d'un aéroport). Toutes les 60 s, <code>predict_eta_live.py</code> recalcule les ETA du dernier relevé.</li>
+      </ol><p class="texte-2" style="margin:12px 0 0">Limite : quelques heures de flux seulement. Les chiffres sont indicatifs ; réentraîner avec <code>python spark_jobs/train_eta.py</code> après une semaine de collecte continue.</p>`;
+    const charger = async () => {
+      let d;
+      try { d = await api("/api/arrivees"); } catch (err) { zone("c-arr").innerHTML = erreur(err); return; }
+      const frais = d.age_s != null && d.age_s < 300;
+      const dans15 = d.avions.filter((a) => a.eta_min <= 15).length;
+      const t = d.modele && d.modele.test;
+      par("tuiles").innerHTML =
+        tuile(frais ? statut("ok", "Prédictions à jour") : statut("critique", d.releve ? "Prédictions anciennes" : "Aucune prédiction"), d.releve ? duree(d.age_s) : "—", "depuis le dernier relevé traité", "", "compacte") +
+        tuile("Avions en approche", nombre(d.avions.length), `vers ${nombre(d.aeroports)} aéroports`, "", "compacte") +
+        tuile("Atterrissages ≤ 15 min", nombre(dans15), "prévus par le modèle", "", "compacte") +
+        tuile("Erreur moyenne", t ? dec(t.modele.mae_min, 1) : "—", t ? `min · contre ${dec(t.naif.mae_min, 1)} min en distance ÷ vitesse` : "modèle non entraîné", "", "compacte") +
+        tuile("Précision ±3 min", t ? pct(t.modele.a_3min_pct / 100, 0) : "—", t ? `contre ${pct(t.naif.a_3min_pct / 100, 0)} en distance ÷ vitesse` : "", "", "compacte") +
+        tuile("Destination juste", t ? pct(t.destination_juste_pct / 100, 0) : "—", t ? `des positions · ${pct(t.destination_juste_vols_pct / 100, 0)} des vols au dernier relevé` : "", "", "compacte");
+      if (!d.avions.length) {
+        zone("c-arr").innerHTML = '<div class="vide">Aucune prédiction. Lancer <code>python spark_jobs/predict_eta_live.py</code> (le flux OpenSky doit tourner).</div>';
+      } else tableArrivees(d.avions);
+      G.bascule(bouton("c-charge"), zone("c-charge"),
+        (z) => G.barres(z, d.charge.map((c) => ({ nom: c.aeroport, valeur: c.dans_30, texte: `${c.dans_30}`,
+          bulle: `<div class="t">${e(c.aeroport)}</div><div class="l"><span>Dans 15 min</span><b>${c.dans_15}</b></div><div class="l"><span>Dans 30 min</span><b>${c.dans_30}</b></div><div class="l"><span>En approche</span><b>${c.total}</b></div>` }))),
+        (z) => G.tableau(z, [{ titre: "Aéroport", cle: "aeroport" }, { titre: "≤ 15 min", nb: true, cle: "dans_15" }, { titre: "≤ 30 min", nb: true, cle: "dans_30" }, { titre: "En approche", nb: true, cle: "total" }], d.charge));
+      if (!d.modele) { zone("c-eta-modele").innerHTML = '<div class="vide">Modèle non entraîné : lancer <code>python spark_jobs/train_eta.py</code>.</div>'; return; }
+      const m = d.modele;
+      const lignes = [["Erreur moyenne (MAE)", "mae_min", (v) => `${dec(v, 2)} min`], ["Erreur médiane", "mediane_min", (v) => `${dec(v, 2)} min`],
+        ["Prédictions à ±3 min", "a_3min_pct", (v) => pct(v / 100, 0)], ["Prédictions à ±5 min", "a_5min_pct", (v) => pct(v / 100, 0)]];
+      zone("c-eta-modele").innerHTML = `<div class="tableau-cadre"><table><thead><tr><th>Sur ${nombre(t.positions)} positions de test</th><th class="nb">XGBoost</th><th class="nb">Distance ÷ vitesse</th></tr></thead><tbody>
+          ${lignes.map(([n, k, f]) => `<tr><td>${n}</td><td class="nb"><b>${f(t.modele[k])}</b></td><td class="nb">${f(t.naif[k])}</td></tr>`).join("")}</tbody></table></div>
+        <dl class="cles" style="margin:14px 0 10px"><dt>Données</dt><dd>${nombre(m.donnees.atterrissages)} atterrissages, ${nombre(m.donnees.positions)} positions en approche</dd>
+          <dt>Période</dt><dd>${e(heureFr(m.donnees.debut))} → ${e(heureFr(m.donnees.fin))} UTC</dd><dt>Entraîné le</dt><dd>${e(heureFr(m.entraine_le))}</dd></dl>
+        <div class="sous" style="margin-bottom:8px">Importance des variables</div><div id="eta-imp"></div>`;
+      G.barres(document.getElementById("eta-imp"), m.importance.map(([f, v]) => ({ nom: f, valeur: v, texte: pct(v) })));
+    };
+    await charger();
+    repeter(charger, 30000);
+  }
+
+  function tableArrivees(avions) {
+    const cible = zone("c-arr");
+    if (!cible.querySelector("#a-table")) {
+      const aeros = [...new Set(avions.map((a) => a.aeroport))].sort();
+      cible.innerHTML = `<div class="filtres" style="margin-bottom:12px">
+          <input type="search" id="a-rech" placeholder="Vol, compagnie…" aria-label="Rechercher un vol">
+          <select id="a-aero" aria-label="Aéroport"><option value="">Tous les aéroports</option>${aeros.map((c) => `<option>${e(c)}</option>`).join("")}</select>
+        </div><div id="a-table"></div>`;
+      cible.querySelector("#a-rech").value = etatArr.recherche;
+      cible.querySelector("#a-aero").value = etatArr.aeroport;
+      cible.querySelector("#a-rech").addEventListener("input", (ev) => { etatArr.recherche = ev.target.value; etatArr.page = 0; tableArrivees(avions); });
+      cible.querySelector("#a-aero").addEventListener("change", (ev) => { etatArr.aeroport = ev.target.value; etatArr.page = 0; tableArrivees(avions); });
+    }
+    const q = etatArr.recherche.trim().toUpperCase();
+    const l = avions.filter((a) => (!etatArr.aeroport || a.aeroport === etatArr.aeroport) && (!q || `${a.callsign} ${a.compagnie}`.toUpperCase().includes(q)));
+    const parPage = 15, pages = Math.max(1, Math.ceil(l.length / parPage));
+    etatArr.page = Math.min(etatArr.page, pages - 1);
+    const morceau = l.slice(etatArr.page * parPage, (etatArr.page + 1) * parPage);
+    const heure = (s) => new Date(s).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+    const t = document.getElementById("a-table");
+    t.innerHTML = `<div class="tableau-cadre"><table><thead><tr><th>Vol</th><th>Compagnie</th><th>Vers</th><th class="nb">Distance</th><th class="nb">Altitude</th><th class="nb">Descente</th>
+        <th class="nb">ETA modèle</th><th class="nb">Distance ÷ vitesse</th><th class="nb">Atterrissage prévu (UTC)</th></tr></thead><tbody>
+        ${morceau.map((a) => `<tr><td><b>${e(a.callsign)}</b></td><td>${e(a.compagnie)}</td><td><b>${e(a.aeroport)}</b></td>
+          <td class="nb">${dec(a.dist_km, 0)} km</td><td class="nb">${nombre(a.altitude_m)} m</td><td class="nb">${dec(a.vitesse_verticale_ms, 1)} m/s</td>
+          <td class="nb"><b>${dec(a.eta_min, 1)} min</b></td><td class="nb texte-2">${dec(a.eta_naif_min, 1)} min</td><td class="nb">${e(heure(a.heure_atterrissage_prevue))}</td></tr>`).join("")
+          || '<tr><td colspan="9" class="vide">Aucun avion ne correspond aux filtres.</td></tr>'}
+      </tbody></table></div>
+      <div class="pagination"><span>${nombre(l.length)} avions en approche · page ${etatArr.page + 1} sur ${pages}</span>
+        <div class="actions"><button class="btn petit" id="a-prec"${etatArr.page === 0 ? " disabled" : ""}>← Précédente</button><button class="btn petit" id="a-suiv"${etatArr.page >= pages - 1 ? " disabled" : ""}>Suivante →</button></div></div>`;
+    t.querySelector("#a-prec").addEventListener("click", () => { etatArr.page--; tableArrivees(avions); });
+    t.querySelector("#a-suiv").addEventListener("click", () => { etatArr.page++; tableArrivees(avions); });
+  }
+
   // =====================================================================  PLATEFORME
   async function plateforme() {
     page.innerHTML = entete("Plateforme", "État des services, orchestration Airflow et accès aux outils", '<button class="btn" id="rafraichir">Actualiser</button>') +
@@ -442,7 +524,7 @@
   }
 
   // =====================================================================  ROUTEUR
-  const ROUTES = { "/vue": vue, "/retards": retards, "/predictions": predictions, "/modele": modele, "/temps-reel": tempsReel, "/plateforme": plateforme };
+  const ROUTES = { "/vue": vue, "/retards": retards, "/predictions": predictions, "/modele": modele, "/temps-reel": tempsReel, "/arrivees": arriveesPage, "/plateforme": plateforme };
   function naviguer() {
     minuteries.forEach(clearInterval);
     minuteries = [];

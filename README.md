@@ -151,6 +151,11 @@ OpenSky) et plateforme (santé des 10 services, exécutions des DAG Airflow, lie
 compte Postgres `gold_lecture`, compte Airflow `portail` (rôle Viewer, mot de passe `AIRFLOW_PORTAIL_PASSWORD`, créé par
 `airflow/init.sh`), dossier `mlflow/` monté en `:ro`. API documentée sur http://localhost:8085/api/docs.
 
+**Prototype ETA temps réel** (page « Arrivées » du portail) : à partir du flux OpenSky, heure d'atterrissage prédite pour les
+avions de compagnies en approche. `python spark_jobs/train_eta.py` (entraînement sur les atterrissages observés, MLflow
+`skypulse_eta`) puis `python spark_jobs/predict_eta_live.py` (en continu, toutes les 60 s → Postgres `eta_live`).
+Logique dans `spark_jobs/eta_commun.py`. Prototype : quelques heures de flux ne suffisent pas pour une précision fiable.
+
 ## Résultats ML
 
 Prédiction de `DepDel15` (retard au départ ≥ 15 min), **1 h avant le départ prévu**. Découpage temporel : entraînement jusqu'à août 2024 (11,4 M vols), validation sept.-oct. 2024, test nov.-déc. 2024. Détails : [docs/resultats_modeles.md](docs/resultats_modeles.md).
