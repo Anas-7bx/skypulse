@@ -59,21 +59,50 @@ SCHEMA_PREDICTIONS = StructType([StructField(n, t) for n, t in (
 log = logging.getLogger("predict_upcoming_flights")
 
 
-def psi(reference: dict, valeurs: pd.Series) -> float:
+CATEGORIES_DETAIL = 15  # catégories gardées dans le détail (les plus contributrices), le reste regroupé
+
+
+def psi(reference: dict, valeurs: pd.Series) -> tuple[float, dict]:
     """
     Population Stability Index entre l'entraînement et le lot : 0 = même distribution,
     au-delà de 0,25 = dérive importante. Mêmes intervalles que dans register_model.py.
+    Renvoie aussi le détail par tranche (parts attendue / observée, contribution au PSI),
+    affiché par le portail (« Voir détail » de la page Modèle).
     """
     if "bornes" in reference:
-        tranche = np.searchsorted(reference["bornes"], valeurs.astype(float).to_numpy(), side="right")
+        nombres = valeurs.astype(float)
+        tranche = np.searchsorted(reference["bornes"], nombres.to_numpy(), side="right")
         attendu = np.array(reference["parts"])
         observe = np.bincount(tranche, minlength=len(attendu)) / len(valeurs)
+        etiquettes = None
     else:
         cles = sorted(set(reference["parts"]) | set(valeurs.astype(str)))
         attendu = np.array([reference["parts"].get(k, 0.0) for k in cles])
         observe = valeurs.astype(str).value_counts(normalize=True).reindex(cles, fill_value=0).to_numpy()
+        etiquettes = cles
+    brut_attendu, brut_observe = attendu, observe
     attendu, observe = np.clip(attendu, 1e-4, None), np.clip(observe, 1e-4, None)
-    return float(np.sum((observe - attendu) * np.log(observe / attendu)))
+    contributions = (observe - attendu) * np.log(observe / attendu)
+    detail = {"n": int(len(valeurs)), "attendu": brut_attendu.round(5).tolist(), "observe": brut_observe.round(5).tolist(),
+              "contribution": contributions.round(5).tolist()}
+    if etiquettes is None:
+        detail["genre"] = "numerique"
+        detail["bornes"] = [float(b) for b in reference["bornes"]]
+        detail["recent"] = {k: (None if pd.isna(v) else round(float(v), 4)) for k, v in
+                            (("moyenne", nombres.mean()), ("mediane", nombres.median()),
+                             ("min", nombres.min()), ("max", nombres.max()))}
+    else:
+        # Beaucoup de catégories (aéroports) : on garde les plus contributrices, le reste en « Autres »
+        detail["genre"] = "categoriel"
+        ordre = np.argsort(-contributions)
+        garde, reste = ordre[:CATEGORIES_DETAIL], ordre[CATEGORIES_DETAIL:]
+        detail["categories"] = [etiquettes[i] for i in garde]
+        for k in ("attendu", "observe", "contribution"):
+            v = np.array(detail[k])
+            detail[k] = v[garde].round(5).tolist() + ([round(float(v[reste].sum()), 5)] if len(reste) else [])
+        if len(reste):
+            detail["categories"].append(f"Autres ({len(reste)})")
+    return float(contributions.sum()), detail
 
 
 def main() -> int:
@@ -135,12 +164,16 @@ def main() -> int:
         suivies = [f for f in features if f not in CALENDRIER]
         recents = (spark.read.format("delta").load(lake_path("gold", table))
                    .where(F.col("FlightDate").isin(semaine)).select(*suivies).toPandas())
-        derive = {f: psi(ref[f], recents[f]) for f in suivies}
+        calculs = {f: psi(ref[f], recents[f]) for f in suivies}
+        derive = {f: v for f, (v, _) in calculs.items()}
         spark.createDataFrame([(maintenant, maintenant.date(), f, "lente" if est_lente(f) else "rapide", v,
-                                v > PSI_ALERTE and not est_lente(f)) for f, v in derive.items()],
+                                v > PSI_ALERTE and not est_lente(f),
+                                json.dumps(dict(d, jours=JOURS_DERIVE, seuil=PSI_ALERTE), ensure_ascii=False))
+                               for f, (v, d) in calculs.items()],
                               "prediction_time timestamp, prediction_date date, feature string, type string, "
-                              "psi double, alerte boolean") \
+                              "psi double, alerte boolean, detail string") \
             .write.format("delta").mode("overwrite") \
+            .option("mergeSchema", "true") \
             .option("replaceWhere", f"prediction_date = '{maintenant.date()}' AND prediction_time = '{maintenant}'") \
             .partitionBy("prediction_date").save(lake_path("gold", "drift_metrics"))
     finally:

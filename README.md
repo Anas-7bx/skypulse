@@ -169,9 +169,14 @@ siens.
 
 Sans modèle ETA, les pages « Arrivées » et « Suivi des avions » du portail restent vides ; les autres pages fonctionnent.
 
-**6. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les trois programmes, les relance
-automatiquement s'ils s'arrêtent et empêche la mise en veille. Ce script utilise `caffeinate`, propre à macOS, et ne fonctionne pas
-sous Windows : y lancer chaque programme dans son propre terminal, sans relance automatique.
+**6. Flux temps réel.** Sur macOS, `scripts/temps_reel.sh demarrer` lance les programmes (producteur OpenSky, streaming Spark,
+prédiction ETA, MLflow), les relance automatiquement s'ils s'arrêtent et empêche la mise en veille (`caffeinate`). Sous Windows,
+l'équivalent est `scripts/temps_reel.ps1` (mêmes actions, sans macOS) :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\temps_reel.ps1 demarrer   # ou arreter | etat | journaux [nom]
+powershell -ExecutionPolicy Bypass -File scripts\temps_reel.ps1 installer  # démarrage à l'ouverture de session
+```
 
 ```bash
 python scripts/ingest_opensky.py               # terminal 1 : OpenSky -> Kafka
@@ -203,12 +208,24 @@ python spark_jobs/bronze_to_silver_opensky.py       # terminal 2 : Kafka -> Delt
 | MinIO (console) | http://localhost:9001 | `MINIO_ROOT_USER` |
 | Prometheus | http://localhost:9090 | — |
 
+**Connexion au portail.** Deux comptes, sans cookie : le navigateur garde un jeton signé en mémoire d'onglet (`sessionStorage`) et le
+renvoie à chaque requête ; fermer l'onglet déconnecte. Les mots de passe sont dans `.env` (`PORTAIL_ADMIN_PASSWORD`,
+`PORTAIL_ANALYSTE_PASSWORD`, `PORTAIL_SECRET` pour signer les jetons ; modèle dans `.env.example`).
+
+| Identifiant | Accès |
+|---|---|
+| `admin` | toutes les pages, dont **Modèle** et **Plateforme** |
+| `analyste` | sans **Modèle** ni **Plateforme** : le serveur refuse aussi leurs API (403) |
+
+Après cinq mots de passe faux, la connexion est bloquée cinq minutes pour l'adresse concernée. Projet académique : pas de
+HTTPS, de comptes en base ni de réinitialisation de mot de passe.
+
 **Portail SkyPulse** (`portail/`, service `portail` de `docker-compose.yml`) : FastAPI + interface web sans dépendance externe,
 thème clair / sombre. Six pages : vue d'ensemble, retards (filtres année / mois / compagnie), vols à risque (`predictions_live`),
 modèle (MLflow : métriques, importance des features, réglages testés, dérive PSI), temps réel (métriques Prometheus du flux
 OpenSky) et plateforme (santé des 10 services, exécutions des DAG Airflow, liens vers les outils). Tout est en **lecture seule** :
 compte Postgres `gold_lecture`, compte Airflow `portail` (rôle Viewer, mot de passe `AIRFLOW_PORTAIL_PASSWORD`, créé par
-`airflow/init.sh`), dossier `mlflow/` monté en `:ro`. API documentée sur http://localhost:8085/api/docs.
+`airflow/init.sh`), dossier `mlflow/` monté en `:ro`. Accès protégé par une page de connexion (voir ci-dessous).
 
 **Prototype ETA temps réel** (page « Arrivées » du portail) : à partir du flux OpenSky, heure d'atterrissage prédite pour les
 avions de compagnies en approche. `python spark_jobs/train_eta.py` (entraînement sur les atterrissages observés, MLflow

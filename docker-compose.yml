@@ -295,6 +295,10 @@ services:
       AIRFLOW_URL: http://airflow-apiserver:8080
       AIRFLOW_PORTAIL_USER: portail
       AIRFLOW_PORTAIL_PASSWORD: ${AIRFLOW_PORTAIL_PASSWORD:-}
+      # Comptes du portail (page de connexion) : admin = tout, analyste = sans les pages Modèle et Plateforme
+      PORTAIL_ADMIN_PASSWORD: ${PORTAIL_ADMIN_PASSWORD:-}
+      PORTAIL_ANALYSTE_PASSWORD: ${PORTAIL_ANALYSTE_PASSWORD:-}
+      PORTAIL_SECRET: ${PORTAIL_SECRET:-}
       MLFLOW_DB: /mlflow/mlflow.db
       MLFLOW_ARTIFACTS: /mlflow/artifacts
     volumes:
@@ -302,7 +306,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # MLflow UI tourne sur le PC hôte
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/liens', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

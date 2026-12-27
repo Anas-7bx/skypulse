@@ -33,6 +33,36 @@
   }
   function cacherBulle() { bulle().classList.remove("visible"); }
 
+  // Animation d'entrée jouée une seule fois par conteneur : pas de nouvelle animation à chaque actualisation
+  const dejaAnimes = new WeakSet();
+  const mouvementReduit = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function premiereFois(conteneur) {
+    if (dejaAnimes.has(conteneur) || mouvementReduit()) return false;
+    dejaAnimes.add(conteneur);
+    return true;
+  }
+  let compteurId = 0;
+
+  // Tracé lissé « monotone » (Fritsch-Carlson) : la courbe passe par chaque point sans dépasser les valeurs réelles
+  function cheminMonotone(p) {
+    if (p.length < 3) return p.map((q, i) => `${i ? "L" : "M"}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join("");
+    const n = p.length, d = [], m = new Array(n);
+    for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / ((p[i + 1][0] - p[i][0]) || 1e-9));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    let c = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h = (p[i + 1][0] - p[i][0]) / 3;
+      c += `C${(p[i][0] + h).toFixed(1)},${(p[i][1] + m[i] * h).toFixed(1)} ${(p[i + 1][0] - h).toFixed(1)},${(p[i + 1][1] - m[i + 1] * h).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+    }
+    return c;
+  }
+
   function el(nom, attrs, parent) {
     const n = document.createElementNS(NS, nom);
     for (const k in attrs) n.setAttribute(k, attrs[k]);
@@ -99,13 +129,31 @@
         const t = el("text", { x: X(g.x), y: H - 8, "text-anchor": "middle" }, svg);
         t.textContent = g.texte;
       });
+      const animer = premiereFois(conteneur);
+      const defs = el("defs", {}, svg);
       series.forEach((s) => {
-        const pts = s.points.filter((p) => p.y != null);
-        const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join("");
+        const pts = s.points.filter((p) => p.y != null).sort((a, b) => +a.x - +b.x);
+        if (!pts.length) return;
+        const coords = pts.map((p) => [X(p.x), Y(p.y)]);
+        const d = opts.lisse === false ? coords.map((q, i) => `${i ? "L" : "M"}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join("") : cheminMonotone(coords);
         if (opts.aire && series.length === 1) {
-          el("path", { d: `${d}L${X(pts[pts.length - 1].x)},${Y(ymin)}L${X(pts[0].x)},${Y(ymin)}Z`, class: "aire", fill: s.couleur }, svg);
+          // Aire en dégradé vertical : couleur de la série en haut, transparente sur l'axe
+          const id = `degrade-${++compteurId}`;
+          const lg = el("linearGradient", { id, x1: 0, x2: 0, y1: 0, y2: 1 }, defs);
+          el("stop", { offset: "0%", "stop-color": s.couleur, "stop-opacity": 0.26 }, lg);
+          el("stop", { offset: "100%", "stop-color": s.couleur, "stop-opacity": 0 }, lg);
+          el("path", { d: `${d}L${coords[coords.length - 1][0].toFixed(1)},${Y(ymin)}L${coords[0][0].toFixed(1)},${Y(ymin)}Z`, class: `aire${animer ? " apparait" : ""}`, fill: `url(#${id})` }, svg);
         }
-        el("path", { d, class: "ligne", stroke: s.couleur }, svg);
+        const ligne = el("path", { d, class: "ligne", stroke: s.couleur }, svg);
+        if (animer) {
+          const longueur = Math.ceil(ligne.getTotalLength ? ligne.getTotalLength() : 0);
+          if (longueur) {
+            ligne.style.setProperty("--longueur", longueur);
+            ligne.style.strokeDasharray = longueur;
+            ligne.classList.add("trace");
+            ligne.addEventListener("animationend", () => { ligne.style.strokeDasharray = ""; ligne.classList.remove("trace"); }, { once: true });
+          }
+        }
         if (series.length <= 4 && opts.etiquetteFin !== false) {
           const der = pts[pts.length - 1];
           const t = el("text", { x: X(der.x) + 8, y: Y(der.y) + 4, class: "etiq-fin" }, svg);
@@ -114,6 +162,7 @@
       });
       // Survol : viseur vertical + bulle qui liste chaque série
       const viseur = el("line", { y1: m.h, y2: H - m.b, class: "viseur", visibility: "hidden" }, svg);
+      const halos = series.map((s) => el("circle", { r: 10, fill: s.couleur, class: "halo", visibility: "hidden" }, svg));
       const points = series.map((s) => el("circle", { r: 4.5, fill: s.couleur, class: "point", visibility: "hidden" }, svg));
       const zone = el("rect", { x: m.g, y: 0, width: L - m.g - m.d, height: H - m.b, fill: "transparent" }, svg);
       const xsUniques = [...new Set(xs)].sort((a, b) => a - b);
@@ -129,17 +178,19 @@
         series.forEach((s, i) => {
           const p = s.points.find((q) => +q.x === proche);
           if (p && p.y != null) {
-            points[i].setAttribute("cx", X(p.x)); points[i].setAttribute("cy", Y(p.y));
-            points[i].setAttribute("visibility", "visible");
+            for (const c of [points[i], halos[i]]) {
+              c.setAttribute("cx", X(p.x)); c.setAttribute("cy", Y(p.y));
+              c.setAttribute("visibility", "visible");
+            }
             lignes += `<div class="l"><span><i style="background:${s.couleur}"></i>${echapper(s.nom)}</span><b>${opts.formatBulleY ? opts.formatBulleY(p.y, p) : opts.formatY(p.y)}</b></div>`;
-          } else points[i].setAttribute("visibility", "hidden");
+          } else { points[i].setAttribute("visibility", "hidden"); halos[i].setAttribute("visibility", "hidden"); }
         });
         const titre = opts.formatBulleX ? opts.formatBulleX(proche) : (opts.formatX ? opts.formatX(proche) : proche);
         montrerBulle(`<div class="t">${echapper(titre)}</div>${lignes}`, e.clientX, e.clientY);
       });
       zone.addEventListener("mouseleave", () => {
         viseur.setAttribute("visibility", "hidden");
-        points.forEach((p) => p.setAttribute("visibility", "hidden"));
+        points.concat(halos).forEach((p) => p.setAttribute("visibility", "hidden"));
         cacherBulle();
       });
     };
@@ -147,14 +198,14 @@
     surRedimension(conteneur, dessiner);
   }
 
-  /* Barres horizontales classées. elements [{nom, sous, valeur, texte, bulle, attenue, choisi}] */
+  /* Barres horizontales classées. elements [{nom, sous, valeur, texte, bulle, attenue, choisi, classe}] */
   function barres(conteneur, elements, opts = {}) {
     if (!elements.length) { conteneur.innerHTML = '<div class="vide">Aucune donnée sur la période.</div>'; return; }
     const max = opts.max ?? Math.max(...elements.map((e) => e.valeur || 0));
     const div = document.createElement("div");
-    div.className = "barres";
+    div.className = premiereFois(conteneur) ? "barres anime" : "barres";
     div.innerHTML = elements.map((e, i) => `
-      <div class="barre${e.attenue ? " attenue" : ""}${e.choisi ? " choisie" : ""}" data-i="${i}">
+      <div class="barre${e.attenue ? " attenue" : ""}${e.choisi ? " choisie" : ""}${e.classe ? " " + echapper(e.classe) : ""}" data-i="${i}">
         <div class="nom" title="${echapper(e.nom)}">${echapper(e.nom)}${e.sous ? `<small>${echapper(e.sous)}</small>` : ""}</div>
         <div class="piste"><div class="rempli" style="width:${max ? Math.max(0.5, (100 * (e.valeur || 0)) / max) : 0}%"></div></div>
         <div class="val">${echapper(e.texte)}</div>

@@ -27,8 +27,51 @@
     return `${dec(s / 3600, 1)} h`;
   };
   const couleur = (n) => G.css(n);
+  const mouvementReduit = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---------- chiffres animés : chaque tuile compte de sa valeur précédente vers la nouvelle (0 au premier affichage).
+  // Le texte formaté (« 1,2 M », « 18,3 % », « 7 026 ») est relu, animé, puis réécrit à l'identique.
+  const memoireTuiles = new Map();
+  const NOMBRE_TEXTE = /^(-?\d[\d\u202f\u00a0 ]*(?:,\d+)?)(.*)$/s;
+  function animerValeur(n) {
+    if (n.dataset.anime) return;
+    n.dataset.anime = "1";
+    const t = n.firstChild;
+    if (!t || t.nodeType !== 3) return;
+    const m = t.nodeValue.trim().match(NOMBRE_TEXTE);
+    if (!m) return;
+    const cible = parseFloat(m[1].replace(/[\u202f\u00a0 ]/g, "").replace(",", "."));
+    if (!isFinite(cible)) return;
+    const decimales = (m[1].split(",")[1] || "").length;
+    const cle = `${location.hash}|${n.closest(".tuile")?.querySelector(".etiquette")?.textContent || ""}`;
+    const depart = memoireTuiles.has(cle) ? memoireTuiles.get(cle) : 0;
+    memoireTuiles.set(cle, cible);
+    if (depart === cible || mouvementReduit()) return;
+    const fin = t.nodeValue, suffixe = m[2];
+    const ecrire = (v) => v.toLocaleString("fr-FR", { minimumFractionDigits: decimales, maximumFractionDigits: decimales }) + suffixe;
+    const t0 = performance.now(), D = depart === 0 ? 900 : 650;
+    const pas = (now) => {
+      const k = Math.min(1, (now - t0) / D);
+      t.nodeValue = k < 1 ? ecrire(depart + (cible - depart) * (1 - Math.pow(1 - k, 3))) : fin;
+      if (k < 1) requestAnimationFrame(pas);
+    };
+    requestAnimationFrame(pas);
+  }
+  new MutationObserver(() => page.querySelectorAll(".tuile .valeur:not([data-anime])").forEach(animerValeur))
+    .observe(page, { childList: true, subtree: true });
   // Les outils (Airflow, MinIO...) n'écoutent que sur le Mac hôte : liens masqués pour les visiteurs du réseau
   const surCeMac = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  // Profil « analyste » : ni page Modèle ni page Plateforme, et le serveur refuse aussi leurs API.
+  let ANALYSTE = false;
+
+  // ---------- connexion : jeton signé gardé en mémoire d'onglet (sessionStorage), envoyé en en-tête Authorization (pas de cookie)
+  const CLE_JETON = "skypulse-jeton";
+  const lireJeton = () => { try { return sessionStorage.getItem(CLE_JETON); } catch (_) { return null; } };
+  function deconnecter() {
+    try { sessionStorage.removeItem(CLE_JETON); } catch (_) { /* stockage indisponible */ }
+    location.hash = "";
+    location.reload();
+  }
 
   const ICONES = {
     ok: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6.5" stroke-width="1.5"/><path d="M5 8.2l2 2 4-4.2"/></svg>',
@@ -40,7 +83,9 @@
   const STATUT_SERVICE = { ok: ["ok", "En ligne"], erreur: ["attention", "Dégradé"], hors_ligne: ["critique", "Hors ligne"], inconnu: ["neutre", "Inconnu"] };
 
   async function api(chemin) {
-    const r = await fetch(chemin, { headers: { Accept: "application/json" } });
+    const jeton = lireJeton();
+    const r = await fetch(chemin, { headers: jeton ? { Accept: "application/json", Authorization: `Bearer ${jeton}` } : { Accept: "application/json" } });
+    if (r.status === 401) { deconnecter(); throw new Error("Session expirée, reconnexion…"); }
     if (!r.ok) {
       let msg = `${r.status}`;
       try { msg = (await r.json()).detail || msg; } catch (_) { /* corps non JSON */ }
@@ -70,11 +115,11 @@
 
   // =====================================================================  VUE D'ENSEMBLE
   async function vue() {
-    page.innerHTML = entete("Vue d'ensemble", "Retards des vols intérieurs américains, prédiction et état de la plateforme") +
+    page.innerHTML = entete("Vue d'ensemble", ANALYSTE ? "Retards des vols intérieurs américains et flux temps réel" : "Retards des vols intérieurs américains, prédiction et état de la plateforme") +
       '<div class="grille g-4" id="tuiles"><div class="carte"><div class="squelette"></div></div></div>' +
       `<div class="grille g-2-1">${carte("c-serie", "Taux de retard au départ", "Part des vols partis avec 15 min de retard ou plus · moyenne mobile 7 jours", true)}` +
-      `<div class="grille" style="margin:0">${carte("c-modele", "Modèle en production")}${carte("c-flux", "Flux temps réel OpenSky")}</div></div>` +
-      `<div class="grille g-2">${carte("c-annees", "Comparaison annuelle")}${carte("c-services", "Plateforme")}</div>`;
+      `<div class="grille" style="margin:0">${ANALYSTE ? "" : carte("c-modele", "Modèle en production")}${carte("c-flux", "Flux temps réel OpenSky")}</div></div>` +
+      `<div class="grille ${ANALYSTE ? "" : "g-2"}">${carte("c-annees", "Comparaison annuelle")}${ANALYSTE ? "" : carte("c-services", "Plateforme")}</div>`;
 
     api("/api/synthese").then((s) => {
       const [debut, fin] = [dateFr(s.debut, { month: "short", year: "numeric" }), dateFr(s.fin, { month: "short", year: "numeric" })];
@@ -100,7 +145,7 @@
         `<p class="texte-2" style="margin:12px 0 0">Journée la plus difficile : <b>${dateFr(s.pire_jour.jour, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</b>, ${pct(s.pire_jour.taux)} de vols en retard sur ${nombre(s.pire_jour.vols)}.</p>`;
     }).catch((err) => { par("tuiles").innerHTML = erreur(err); });
 
-    api("/api/modele").then((m) => {
+    if (!ANALYSTE) api("/api/modele").then((m) => {
       const v = m.courante;
       if (!v) { zone("c-modele").innerHTML = '<div class="vide">Aucun modèle enregistré.</div>'; return; }
       zone("c-modele").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -130,8 +175,10 @@
         `<div class="barres">${s.services.map((x) => `<div style="display:flex;justify-content:space-between;gap:10px"><span>${e(x.nom)}</span>${statut(...STATUT_SERVICE[x.statut])}</div>`).join("")}</div>` +
         `<p style="margin:12px 0 0"><a href="#/plateforme">État détaillé →</a></p>`;
     }).catch((err) => { zone("c-services").innerHTML = erreur(err); });
-    services();
-    repeter(services, 30000);
+    if (!ANALYSTE) {
+      services();
+      repeter(services, 30000);
+    }
   }
 
   function agregerMois(serie) {
@@ -359,8 +406,13 @@
       const colonnes = [
         { titre: "Variable", cle: "feature" }, { titre: "Type", rendu: (x) => `<span class="pastille">${x.type === "lente" ? "lente (30 j)" : "rapide"}</span>` },
         { titre: "PSI", rendu: (x) => `<div class="risque"><div class="piste"><div class="rempli" style="width:${Math.min(100, x.psi * 50)}%;background:var(--serie-1)"></div></div><span>${dec(x.psi, 2)}</span></div>` },
-        { titre: "État", rendu: (x) => (x.alerte ? statut("critique", "Alerte") : statut("ok", "Normal")) }];
+        { titre: "État", rendu: (x) => (x.alerte ? statut("critique", "Alerte") : x.type === "lente" && x.psi > 0.25 ? statut("neutre", "Attendu (lente)") : statut("ok", "Normal")) },
+        { titre: "", rendu: (x) => `<button type="button" class="btn petit voir-detail${x.alerte ? " alerte" : ""}" data-feature="${e(x.feature)}" aria-haspopup="dialog">Voir détail<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` }];
       G.tableau(zone("c-derive"), colonnes, lignes);
+      zone("c-derive").onclick = (ev) => {
+        const b = ev.target.closest(".voir-detail");
+        if (b) detailDerive(b.dataset.feature, m.importance, b);
+      };
       zone("c-derive").insertAdjacentHTML("afterbegin", `<p style="margin:0 0 10px">${alertes ? statut("critique", `${alertes} variable(s) en alerte`) : statut("ok", "Aucune alerte")} <span class="texte-2">· ${m.derive.length} variables suivies, classées par PSI</span></p>`);
       zone("c-derive").insertAdjacentHTML("beforeend", `<div class="pagination"><span>Les variables lentes (taux sur 30 jours) suivent la saison : un PSI élevé y est attendu et ne déclenche pas d'alerte.</span>${m.derive.length > 10 ? `<button class="btn petit" id="d-tout">${tout ? "Réduire" : `Afficher les ${m.derive.length} variables`}</button>` : ""}</div>`);
       const b = document.getElementById("d-tout");
@@ -372,6 +424,151 @@
       { titre: "Enregistrée le", rendu: (x) => e(heureFr(x.creation)) }, { titre: "Run", rendu: (x) => `<span class="texte-2">${e(x.run_nom)} · ${e(x.run_id.slice(0, 8))}</span>` },
       { titre: "AUC test", nb: true, rendu: (x) => dec(x.metriques.test_auc_roc, 4) }, { titre: "F1 test", nb: true, rendu: (x) => dec(x.metriques.test_f1, 4) }], m.versions,
       { miseEnAvant: (x) => x.version === v.version });
+  }
+
+  // ---------- « Voir détail » d'une variable du tableau de dérive : panneau latéral
+  const NOMS_FEATURES = {
+    carrier_delay_rate_3h: "Taux de retard de la compagnie sur les 3 h précédentes",
+    origin_delay_rate_3h: "Taux de retard de l'aéroport de départ sur les 3 h précédentes",
+    dest_delay_rate_3h: "Taux de retard de l'aéroport d'arrivée sur les 3 h précédentes",
+    carrier_delay_rate_30d: "Taux de retard de la compagnie sur 30 jours",
+    origin_delay_rate_30d: "Taux de retard de l'aéroport de départ sur 30 jours",
+    dest_delay_rate_30d: "Taux de retard de l'aéroport d'arrivée sur 30 jours",
+    origin_temperature_2m: "Température à l'aéroport de départ",
+    dest_temperature_2m: "Température à l'aéroport d'arrivée",
+  };
+  function fermerTiroir() {
+    const t = document.getElementById("tiroir");
+    if (!t) return;
+    const retour = t._retour;
+    t.classList.add("sortie");
+    setTimeout(() => t.remove(), mouvementReduit() ? 0 : 180);
+    document.removeEventListener("keydown", t._clavier);
+    retour?.focus?.();
+  }
+  async function detailDerive(feature, importance, declencheur) {
+    fermerTiroir();
+    const t = document.createElement("div");
+    t.id = "tiroir";
+    t.className = "tiroir";
+    t.innerHTML = `<div class="tiroir-fond" data-fermer></div>
+      <aside class="tiroir-boite" role="dialog" aria-modal="true" aria-labelledby="tiroir-titre">
+        <header class="tiroir-tete"><div><div class="sous">Dérive des données · détail</div><h2 id="tiroir-titre">${e(feature)}</h2></div>
+          <button type="button" class="btn-icone" data-fermer aria-label="Fermer le détail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+        <div class="tiroir-corps"><div class="squelette" style="height:90px"></div><div class="squelette" style="height:220px;margin-top:14px"></div></div>
+      </aside>`;
+    t._retour = declencheur;
+    t._clavier = (ev) => {
+      if (ev.key === "Escape") { ev.stopPropagation(); fermerTiroir(); }
+      if (ev.key === "Tab") {   // le focus reste dans le panneau
+        const f = [...t.querySelectorAll("button, a[href], [tabindex]:not([tabindex='-1'])")];
+        if (!f.length) return;
+        if (ev.shiftKey && document.activeElement === f[0]) { ev.preventDefault(); f[f.length - 1].focus(); }
+        else if (!ev.shiftKey && document.activeElement === f[f.length - 1]) { ev.preventDefault(); f[0].focus(); }
+      }
+    };
+    document.addEventListener("keydown", t._clavier);
+    t.addEventListener("click", (ev) => { if (ev.target.closest("[data-fermer]")) fermerTiroir(); });
+    document.body.appendChild(t);
+    t.querySelector(".tiroir-tete .btn-icone").focus();
+
+    const corps = t.querySelector(".tiroir-corps");
+    let d;
+    try { d = await api(`/api/modele/derive/${encodeURIComponent(feature)}`); } catch (err) { corps.innerHTML = erreur(err); return; }
+    if (!document.body.contains(t)) return;
+
+    const enPct = /rate/.test(feature);
+    const fv = (v) => (v == null ? "—" : enPct ? pct(v, Math.abs(v) < 0.1 ? 1 : 0) : dec(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2));
+    const det = d.detail;
+    const lente = d.type === "lente";
+    const rang = importance.findIndex((x) => x.feature === feature);
+
+    // Tranches : étiquettes lisibles, parts entraînement / récentes, contribution au PSI
+    let tranches = [];
+    if (det && det.genre === "numerique") {
+      const b = det.bornes;
+      tranches = det.attendu.map((a, i) => ({
+        nom: i === 0 ? `< ${fv(b[0])}` : i === b.length ? `≥ ${fv(b[b.length - 1])}` : `${fv(b[i - 1])} – ${fv(b[i])}`,
+        attendu: a, observe: det.observe[i], contribution: det.contribution[i],
+      }));
+    } else if (det) {
+      tranches = det.categories.map((c, i) => ({ nom: c, attendu: det.attendu[i], observe: det.observe[i], contribution: det.contribution[i] }));
+    } else if (d.reference) {
+      const ref = d.reference;
+      tranches = ref.bornes
+        ? ref.parts.map((a, i) => ({ nom: i === 0 ? `< ${fv(ref.bornes[0])}` : i === ref.bornes.length ? `≥ ${fv(ref.bornes[ref.bornes.length - 1])}` : `${fv(ref.bornes[i - 1])} – ${fv(ref.bornes[i])}`, attendu: a, observe: null, contribution: null }))
+        : Object.entries(ref.parts).sort((x, y) => y[1] - x[1]).slice(0, 15).map(([k, a]) => ({ nom: k, attendu: a, observe: null, contribution: null }));
+    }
+    const totalContrib = tranches.reduce((s, x) => s + (x.contribution || 0), 0) || 1;
+    const pire = det ? [...tranches].sort((x, y) => (y.contribution || 0) - (x.contribution || 0))[0] : null;
+
+    // Sens du décalage (variables numériques) : rang moyen de tranche, entraînement contre récent
+    let sens = "";
+    if (det && det.genre === "numerique") {
+      const moyen = (parts) => parts.reduce((s, p, i) => s + p * i, 0);
+      const ecart = moyen(det.observe) - moyen(det.attendu);
+      sens = Math.abs(ecart) < 0.3 ? "Les valeurs sont dispersées autrement, sans décalage net vers le haut ou le bas."
+        : ecart > 0 ? "Les valeurs récentes sont <b>plus élevées</b> qu'à l'entraînement." : "Les valeurs récentes sont <b>plus basses</b> qu'à l'entraînement.";
+    }
+    const verdict = d.alerte
+      ? `<div class="verdict critique">${ICONES.critique}<div><b>En alerte.</b> Sur les ${det?.jours || 7} derniers jours, la répartition de cette variable s'écarte nettement de celle de l'entraînement (PSI ${dec(d.psi, 2)}, seuil ${dec(d.seuil, 2)}). Le modèle reçoit des valeurs qu'il a peu vues : ses prédictions peuvent être moins fiables.</div></div>`
+      : lente && d.psi > d.seuil
+        ? `<div class="verdict neutre">${ICONES.neutre}<div><b>PSI élevé mais attendu.</b> Variable lente (moyenne sur 30 jours ou météo) : sur une semaine elle varie peu, donc sa répartition diffère forcément de celle d'une année entière d'entraînement. Elle est suivie sans déclencher d'alerte.</div></div>`
+        : `<div class="verdict ok">${ICONES.ok}<div><b>Stable.</b> La répartition récente reste proche de l'entraînement (PSI ${dec(d.psi, 2)} sous le seuil de ${dec(d.seuil, 2)}).</div></div>`;
+
+    const jauge = Math.min(100, (d.psi / (d.seuil * 4)) * 100), marque = 25;
+    const echelle = Math.max(...tranches.map((x) => Math.max(x.attendu || 0, x.observe || 0)), 0.01);
+    const lignesTranches = tranches.map((x) => {
+      const delta = x.observe == null ? null : (x.observe - x.attendu) * 100;
+      const part = x.contribution == null ? null : Math.max(0, x.contribution) / totalContrib;
+      return `<div class="tranche${pire && x === pire && d.psi > 0.1 ? " pire" : ""}">
+          <div class="tranche-nom" title="${e(x.nom)}">${e(x.nom)}</div>
+          <div class="tranche-barres">
+            <div class="b ref" style="width:${(100 * x.attendu) / echelle}%"></div>
+            ${x.observe == null ? "" : `<div class="b obs" style="width:${(100 * x.observe) / echelle}%"></div>`}
+          </div>
+          <div class="tranche-val"><span>${pct(x.attendu, 1)}</span>${x.observe == null ? "" : `<span class="obs">${pct(x.observe, 1)}</span>`}</div>
+          <div class="tranche-delta ${delta == null ? "" : delta > 0.5 ? "hausse" : delta < -0.5 ? "baisse" : ""}">${delta == null ? "" : `${delta > 0 ? "+" : ""}${dec(delta, 1)} pt`}</div>
+          <div class="tranche-part">${part == null ? "" : `<i style="width:${Math.round(part * 100)}%"></i><span>${pct(part, 0)}</span>`}</div>
+        </div>`;
+    }).join("");
+
+    corps.innerHTML = `
+      <p class="tiroir-nom">${e(NOMS_FEATURES[feature] || "")}</p>
+      ${verdict}
+      <div class="grille g-3 tiroir-chiffres">
+        <div class="carte tuile compacte"><div class="etiquette">PSI</div><div class="valeur">${dec(d.psi, 2)}</div>
+          <div class="jauge" role="img" aria-label="PSI ${dec(d.psi, 2)} pour un seuil d'alerte de ${dec(d.seuil, 2)}"><i class="${d.alerte ? "critique" : lente ? "neutre" : "ok"}" style="width:${jauge}%"></i><b style="left:${marque}%"></b></div>
+          <div class="note">seuil d'alerte ${dec(d.seuil, 2)}</div></div>
+        <div class="carte tuile compacte"><div class="etiquette">Vols comparés</div><div class="valeur">${det ? compact(det.n) : "—"}</div><div class="note">${det ? `${det.jours} derniers jours avant le lot` : "détail non calculé"}</div></div>
+        <div class="carte tuile compacte"><div class="etiquette">Poids dans le modèle</div><div class="valeur">${rang >= 0 ? `n° ${rang + 1}` : "—"}</div><div class="note">${rang >= 0 ? `${pct(importance[rang].valeur)} du gain XGBoost` : "hors des 15 variables principales"}</div></div>
+      </div>
+      <section class="tiroir-section">
+        <h3>Répartition par tranche</h3>
+        <p class="texte-2">${det ? `Part des vols dans chaque tranche, à l'entraînement et sur les ${det.jours} jours précédant le lot du ${e(heureFr(d.lot))}. La dernière colonne donne la part de chaque tranche dans le PSI.` : "Répartition à l'entraînement seulement : ce lot a été calculé avant l'enregistrement du détail. Relancer predict_upcoming_flights.py puis export_gold_to_postgres.py pour obtenir la comparaison."}</p>
+        <div class="legende"><span><i style="background:var(--neutre)"></i>Entraînement</span>${det ? '<span><i style="background:var(--serie-2)"></i>7 derniers jours</span>' : ""}</div>
+        <div class="tranches">${det ? '<div class="tranche entete-tranche"><div>Tranche</div><div></div><div>Entr. · Récent</div><div>Écart</div><div>Part du PSI</div></div>' : ""}${lignesTranches || '<div class="vide">Répartition indisponible.</div>'}</div>
+        ${pire && d.psi > 0.1 ? `<p class="explication">La tranche <b>${e(pire.nom)}</b> pèse le plus : ${pct(pire.attendu, 1)} des vols à l'entraînement contre <b>${pct(pire.observe, 1)}</b> récemment, soit ${pct(Math.max(0, pire.contribution) / totalContrib, 0)} du PSI. ${sens}</p>` : sens ? `<p class="explication">${sens}</p>` : ""}
+        ${det && det.recent && det.recent.moyenne != null ? `<dl class="cles"><dt>Moyenne récente</dt><dd>${fv(det.recent.moyenne)}</dd><dt>Médiane récente</dt><dd>${fv(det.recent.mediane)}</dd><dt>Étendue récente</dt><dd>${fv(det.recent.min)} → ${fv(det.recent.max)}</dd></dl>` : ""}
+      </section>
+      <section class="tiroir-section">
+        <h3>Historique du PSI</h3>
+        ${d.historique.length >= 2 ? '<div id="tiroir-hist"></div>' : `<p class="texte-2">Un seul lot de prédiction calculé pour l'instant (${e(heureFr(d.historique[0].lot))}). La courbe apparaîtra avec les lots suivants.</p>`}
+      </section>
+      <section class="tiroir-section">
+        <h3>Que faire ?</h3>
+        <ul class="conseils">${d.alerte ? `
+          <li>Vérifier si la période est atypique (vacances, météo, incident) : une dérive passagère n'impose pas de réentraîner.</li>
+          <li>Suivre la précision réelle des prédictions dans <a href="#/predictions">Vols à risque</a> : c'est elle qui dit si la dérive dégrade le modèle.</li>
+          <li>Si l'alerte persiste sur plusieurs lots, réentraîner le modèle avec des données plus récentes.</li>`
+        : lente ? "<li>Rien à faire : ce PSI élevé vient de la nature de la variable, pas d'un changement des vols.</li>"
+        : "<li>Rien à faire : la variable se comporte comme à l'entraînement.</li>"}</ul>
+      </section>`;
+    if (d.historique.length >= 2) {
+      G.courbes(document.getElementById("tiroir-hist"), { titre: "PSI par lot", hauteur: 160, aire: true, lisse: false,
+        series: [{ nom: "PSI", couleur: couleur(d.alerte ? "--critique" : "--serie-1"), points: d.historique.map((h) => ({ x: new Date(h.lot).getTime(), y: h.psi })) }],
+        formatY: (v) => dec(v, 2), formatX: (x) => dateFr(x, { day: "numeric", month: "short" }), formatBulleX: (x) => heureFr(x) });
+    }
   }
 
   // =====================================================================  TEMPS RÉEL
@@ -446,7 +643,7 @@
       <div style="margin-top:6px">${a ? `<b>${e(a.modele || a.type_oaci || "")}</b>${a.immatriculation ? ` <span class="texte-2">· ${e(a.immatriculation)}</span>` : ""}` : '<span class="texte-2">Type d\'avion inconnu</span>'}</div>
       <div class="route-vol">
         <div><div class="sous">Départ</div><div class="aero">${aero(depart)}</div><small>${sourceDepart || "hors de l'historique (3 h)"}</small></div>
-        <div class="fleche" aria-hidden="true">→</div>
+        <div class="fleche" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 16l20-8-6 12-3-5-5 3 1-4z"/></svg></div>
         <div><div class="sous">Arrivée</div><div class="aero">${aero(arrivee)}</div><small>${sourceArrivee || "pas encore en approche"}</small></div>
       </div>${avertissement}`;
   }
@@ -467,35 +664,109 @@
     let L;
     try { L = await chargerLeaflet(); } catch (err) { par("carte-geo").innerHTML = erreur(err); return; }
     if (!document.getElementById("carte-geo")) return;   // page quittée pendant le chargement
-    // Fond OpenStreetMap (sans clé) ; en thème sombre, assombri par un filtre CSS (.carte-geo .tuiles-osm)
-    const carteL = L.map("carte-geo", { preferCanvas: true, worldCopyJump: true, zoomSnap: 0.25 });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 12, className: "tuiles-osm",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · positions OpenSky Network',
+    // Fond Esri « Canvas » gris (sans clé), clair ou sombre selon le thème, avec les noms de lieux par-dessus
+    const sombre = document.documentElement.dataset.theme === "dark";
+    const carteL = L.map("carte-geo", { worldCopyJump: true, zoomSnap: 0.25, zoomControl: false });
+    L.control.zoom({ position: "bottomright" }).addTo(carteL);
+    const fondEsri = (nom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${nom}/MapServer/tile/{z}/{y}/{x}`;
+    L.tileLayer(fondEsri(sombre ? "World_Dark_Gray_Base" : "World_Light_Gray_Base"), {
+      maxZoom: 12, attribution: 'Fond &copy; <a href="https://www.esri.com">Esri</a>, HERE, Garmin, &copy; contributeurs OpenStreetMap · positions OpenSky Network',
     }).addTo(carteL);
+    L.tileLayer(fondEsri(sombre ? "World_Dark_Gray_Reference" : "World_Light_Gray_Reference"), { maxZoom: 12, opacity: 0.7, pane: "shadowPane" }).addTo(carteL);
     carteL.invalidateSize();
     carteL.fitBounds([[24.5, -125], [49.5, -66.5]], { padding: [8, 8] });
-    const rendu = L.canvas({ padding: 0.3, tolerance: 6 });
-    const coucheAvions = L.layerGroup().addTo(carteL);
     const coucheTrace = L.layerGroup().addTo(carteL);
-    let avions = [];
+    let avions = [], visibles = [];
 
     const couleurAvion = (a) => (a.au_sol ? couleur("--encre-3") : a.eta_min != null ? couleur("--serie-2") : couleur("--serie-1"));
     const libelle = (a) => `${e(a.callsign || a.icao24)} · ${e(a.compagnie)}`;
 
+    // Couche canvas dédiée : une silhouette d'avion orientée selon le cap, pour ~3 000 avions sans ralentir la carte.
+    // Survol et clic : avion le plus proche du pointeur, à moins de 10 px.
+    const SILHOUETTE = new Path2D("M0,-7 L1.2,-2.2 L6.5,1.2 L6.5,2.6 L1.2,1.1 L0.9,4.6 L2.6,6 L2.6,7 L0,6.2 L-2.6,7 L-2.6,6 L-0.9,4.6 L-1.2,1.1 L-6.5,2.6 L-6.5,1.2 L-1.2,-2.2 Z");
+    const CoucheAvions = L.Layer.extend({
+      onAdd(map) {
+        this._toile = L.DomUtil.create("canvas", "couche-avions leaflet-zoom-hide");
+        map.getPanes().overlayPane.appendChild(this._toile);
+        map.on("move resize zoomend viewreset", this.redessiner, this);
+        this.redessiner();
+      },
+      onRemove(map) { this._toile.remove(); map.off("move resize zoomend viewreset", this.redessiner, this); },
+      redessiner() {
+        const map = this._map;
+        if (!map) return;
+        const taille = map.getSize(), r = Math.min(2, devicePixelRatio || 1), c = this._toile;
+        L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
+        if (c.width !== taille.x * r || c.height !== taille.y * r) {
+          c.width = taille.x * r; c.height = taille.y * r;
+          c.style.width = `${taille.x}px`; c.style.height = `${taille.y}px`;
+        }
+        const ctx = c.getContext("2d");
+        ctx.setTransform(r, 0, 0, r, 0, 0);
+        ctx.clearRect(0, 0, taille.x, taille.y);
+        // Petits avions à l'échelle du pays (~2 500 à l'écran), plus grands quand on zoome sur une région
+        const echelle = Math.max(0.5, Math.min(1.35, map.getZoom() * 0.14 - 0.02));
+        const contour = couleur("--surface");
+        let choisi = null;
+        for (const a of visibles) {
+          const p = map.latLngToContainerPoint([a.lat, a.lon]);
+          a._x = p.x; a._y = p.y;
+          if (p.x < -10 || p.y < -10 || p.x > taille.x + 10 || p.y > taille.y + 10) continue;
+          if (a.icao24 === etatSuivi.choisi) { choisi = a; continue; }
+          ctx.fillStyle = couleurAvion(a);
+          if (a.au_sol) { ctx.beginPath(); ctx.arc(p.x, p.y, 1.8, 0, 6.2832); ctx.fill(); continue; }
+          ctx.save();
+          ctx.translate(p.x, p.y); ctx.rotate(((a.cap || 0) * Math.PI) / 180); ctx.scale(echelle, echelle);
+          ctx.lineWidth = 1.4 / echelle; ctx.strokeStyle = contour;
+          ctx.stroke(SILHOUETTE); ctx.fill(SILHOUETTE);
+          ctx.restore();
+        }
+        if (choisi) {   // l'avion choisi : dessiné en dernier, plus grand, avec un halo
+          const { _x: x, _y: y } = choisi;
+          ctx.fillStyle = avecOpacite(couleurAvion(choisi), 0.22);
+          ctx.beginPath(); ctx.arc(x, y, 17, 0, 6.2832); ctx.fill();
+          ctx.save();
+          ctx.translate(x, y); ctx.rotate(((choisi.cap || 0) * Math.PI) / 180); ctx.scale(2, 2);
+          ctx.lineWidth = 1; ctx.strokeStyle = couleur("--encre"); ctx.fillStyle = couleurAvion(choisi);
+          ctx.stroke(SILHOUETTE); ctx.fill(SILHOUETTE);
+          ctx.restore();
+        }
+      },
+      proche(pt) {
+        let meilleur = null, d2 = 100;
+        for (const a of visibles) {
+          if (a._x == null) continue;
+          const d = (a._x - pt.x) ** 2 + (a._y - pt.y) ** 2;
+          if (d < d2) { d2 = d; meilleur = a; }
+        }
+        return meilleur;
+      },
+    });
+    // Couleur CSS (#rrggbb) avec opacité, pour le halo
+    function avecOpacite(hex, alpha) {
+      const h = hex.replace("#", "");
+      if (h.length !== 6) return hex;
+      return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${alpha})`;
+    }
+    const coucheAvions = new CoucheAvions().addTo(carteL);
+    const elCarte = document.getElementById("carte-geo");
+    carteL.on("mousemove", (ev) => {
+      const a = coucheAvions.proche(ev.containerPoint);
+      elCarte.classList.toggle("survol-avion", !!a);
+      if (!a) return G.cacherBulle();
+      G.montrerBulle(`<div class="t">${libelle(a)}</div>` +
+        (a.au_sol ? '<div class="l"><span>État</span><b>au sol</b></div>'
+          : `<div class="l"><span>Altitude</span><b>${nombre(a.altitude_m)} m</b></div><div class="l"><span>Vitesse</span><b>${nombre(a.vitesse_kmh)} km/h</b></div><div class="l"><span>Cap</span><b>${nombre(a.cap)}°</b></div>`) +
+        (a.eta_min != null ? `<div class="l"><span>Vers ${e(a.aeroport)}</span><b>${dec(a.eta_min, 0)} min</b></div>` : ""),
+        ev.originalEvent.clientX, ev.originalEvent.clientY);
+    });
+    carteL.on("mouseout movestart", () => { G.cacherBulle(); elCarte.classList.remove("survol-avion"); });
+    carteL.on("click", (ev) => { const a = coucheAvions.proche(ev.containerPoint); if (a) choisir(a.icao24, true); });
+
     function dessinerAvions() {
-      coucheAvions.clearLayers();
       const q = etatSuivi.recherche.trim().toUpperCase();
-      avions.forEach((a) => {
-        const visible = (!etatSuivi.compagnie || a.compagnie === etatSuivi.compagnie) && (!q || (a.callsign || "").includes(q));
-        if (!visible) return;
-        const choisi = a.icao24 === etatSuivi.choisi;
-        L.circleMarker([a.lat, a.lon], { renderer: rendu, radius: choisi ? 7 : a.au_sol ? 2.5 : 3.5, weight: choisi ? 2 : 0.8,
-          color: choisi ? couleur("--encre") : couleur("--surface"), fillColor: couleurAvion(a), fillOpacity: 0.95 })
-          .bindTooltip(`<b>${libelle(a)}</b><br>${a.au_sol ? "au sol" : `${nombre(a.altitude_m)} m · ${nombre(a.vitesse_kmh)} km/h`}${a.eta_min != null ? `<br>vers ${e(a.aeroport)} dans ${dec(a.eta_min, 0)} min` : ""}`, { direction: "top", offset: [0, -4] })
-          .on("click", () => choisir(a.icao24, true))
-          .addTo(coucheAvions);
-      });
+      visibles = avions.filter((a) => (!etatSuivi.compagnie || a.compagnie === etatSuivi.compagnie) && (!q || (a.callsign || "").includes(q)));
+      coucheAvions.redessiner();
     }
 
     function listeResultats() {
@@ -735,7 +1006,9 @@
 
   // =====================================================================  ROUTEUR
   const ROUTES = { "/vue": vue, "/retards": retards, "/predictions": predictions, "/modele": modele, "/temps-reel": tempsReel, "/suivi": suiviPage, "/arrivees": arriveesPage, "/plateforme": plateforme };
+  const PAGES_RESERVEES = ["/modele", "/plateforme"];   // absentes de la session analyste
   function naviguer() {
+    if (!lireJeton()) return;   // déconnecté : la page de connexion est affichée
     minuteries.forEach(clearInterval);
     minuteries = [];
     G.cacherBulle();
@@ -745,7 +1018,14 @@
       if (a.getAttribute("href") === `#${vueCourante}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    document.title = `SkyPulse — ${document.querySelector(`.nav a[href="#${vueCourante}"]`).textContent.trim()}`;
+    const lien = document.querySelector(`.nav a[href="#${vueCourante}"]`);
+    const nomPage = lien.textContent.trim();
+    document.title = `SkyPulse — ${nomPage}`;
+    document.getElementById("fil-section").textContent = lien.dataset.section || "";
+    document.getElementById("fil-page").textContent = nomPage;
+    document.getElementById("maj").textContent = "";
+    fermerNav();
+    fermerTiroir();
     ROUTES[vueCourante]().catch((err) => { page.innerHTML = erreur(err); });
     page.focus({ preventScroll: true });
     scrollTo(0, 0);
@@ -764,19 +1044,330 @@
         <span class="src">${a.niveau === "critique" ? "Critique" : "Attention"} · ${e(a.source)}${a.depuis ? ` · depuis ${e(heureFr(a.depuis))}` : ""}</span></a>`).join("") +
       (l.length > max ? `<a class="alerte" href="#/plateforme">${ICONES.attention}<span>${l.length - max} autre(s) alerte(s)</span></a>` : "");
   }
-  majAlertes();
-  setInterval(majAlertes, 30000);
 
   // Thème : clair / sombre, mémorisé
   const btnTheme = document.getElementById("theme");
-  const majBouton = () => { btnTheme.querySelector("span").textContent = document.documentElement.dataset.theme === "dark" ? "Thème clair" : "Thème sombre"; };
-  btnTheme.addEventListener("click", () => {
+  const majBouton = () => {
+    const sombre = document.documentElement.dataset.theme === "dark";
+    btnTheme.setAttribute("aria-label", sombre ? "Passer au thème clair" : "Passer au thème sombre");
+    btnTheme.title = sombre ? "Thème clair" : "Thème sombre";
+  };
+  function basculerTheme() {
     const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = t;
-    localStorage.setItem("skypulse-theme", t);
+    try { localStorage.setItem("skypulse-theme", t); } catch (_) { /* stockage indisponible */ }
     majBouton();
     naviguer(); // redessine avec les couleurs du thème
-  });
+  }
+  btnTheme.addEventListener("click", basculerTheme);
   majBouton();
-  naviguer();
+
+  // Lien d'évitement : donne le focus au contenu sans toucher au routeur (#page n'est pas une route)
+  document.querySelector(".lien-evitement").addEventListener("click", (ev) => { ev.preventDefault(); page.focus(); });
+
+  // ---------- menu mobile (tiroir)
+  const voile = document.getElementById("voile-nav");
+  const btnMenu = document.getElementById("ouvrir-nav");
+  function ouvrirNav() {
+    document.body.classList.add("nav-ouverte");
+    voile.hidden = false;
+    btnMenu.setAttribute("aria-expanded", "true");
+    document.querySelector(".nav a")?.focus();
+  }
+  function fermerNav() {
+    if (!document.body.classList.contains("nav-ouverte")) return;
+    document.body.classList.remove("nav-ouverte");
+    voile.hidden = true;
+    btnMenu.setAttribute("aria-expanded", "false");
+  }
+  btnMenu.addEventListener("click", () => (document.body.classList.contains("nav-ouverte") ? fermerNav() : ouvrirNav()));
+  voile.addEventListener("click", fermerNav);
+
+  // ---------- indicateur « en direct » de la barre supérieure (flux OpenSky)
+  async function majDirect() {
+    const d = document.getElementById("direct");
+    let t;
+    try { t = await api("/api/temps-reel?heures=1"); } catch (_) { d.className = "direct inconnu"; d.querySelector("span").textContent = "Flux inconnu"; return; }
+    const frais = t.age_tour_s != null && t.age_tour_s < 300;
+    d.className = `direct ${frais ? "actif" : "coupe"}`;
+    d.title = `Dernier relevé OpenSky il y a ${duree(t.age_tour_s)}`;
+    d.querySelector("span").innerHTML = frais ? `En direct · <b>${nombre(t.avions)}</b> avions` : `Flux interrompu · ${e(duree(t.age_tour_s))}`;
+  }
+
+  // ---------- palette de recherche (Ctrl K / ⌘ K / « / ») : pages, actions, vol par indicatif
+  const palette = document.getElementById("palette");
+  const champPalette = document.getElementById("palette-champ");
+  const listePalette = document.getElementById("palette-liste");
+  let choixPalette = [], indexPalette = 0, dernierFocus = null;
+  const ICONE_VOL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 16l20-8-6 12-3-5-5 3 1-4z"/></svg>';
+  const ICONE_THEME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
+  const ICONE_SORTIE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>';
+  const sansAccent = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  function calculerChoix(q) {
+    const nq = sansAccent(q.trim());
+    const pages = [...document.querySelectorAll('.nav a[href^="#"]')].map((a) => ({
+      groupe: "Pages", titre: a.textContent.trim(), detail: a.dataset.section, icone: a.querySelector("svg").outerHTML,
+      faire: () => { location.hash = a.getAttribute("href"); },
+    }));
+    const actions = [
+      { groupe: "Actions", titre: document.documentElement.dataset.theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre", icone: ICONE_THEME, faire: basculerTheme },
+      { groupe: "Actions", titre: "Se déconnecter", icone: ICONE_SORTIE, faire: deconnecter },
+    ];
+    const l = [...pages, ...actions].filter((c) => !nq || sansAccent(`${c.titre} ${c.detail || ""}`).includes(nq));
+    // Un texte qui ressemble à un indicatif (lettres + chiffres) propose aussi de chercher l'avion sur la carte
+    if (/^[a-z]{2,3}\d{0,4}[a-z]?$/i.test(q.trim())) {
+      const code = q.trim().toUpperCase();
+      l.unshift({ groupe: "Vols en direct", titre: `Chercher ${code} sur la carte`, detail: "Suivi des avions", icone: ICONE_VOL,
+        faire: () => {
+          etatSuivi.recherche = code; etatSuivi.compagnie = "";
+          const champ = document.getElementById("s-rech");
+          // Déjà sur la carte : on remplit la recherche sans recharger la page (pas de seconde carte en parallèle)
+          if (location.hash === "#/suivi" && champ) {
+            champ.value = code;
+            champ.dispatchEvent(new Event("input"));
+            const cie = document.getElementById("s-cie");
+            if (cie && cie.value) { cie.value = ""; cie.dispatchEvent(new Event("change")); }
+          } else location.hash = "#/suivi";
+        } });
+    }
+    return l;
+  }
+  function rendrePalette() {
+    choixPalette = calculerChoix(champPalette.value);
+    indexPalette = Math.min(indexPalette, Math.max(0, choixPalette.length - 1));
+    let groupe = "";
+    listePalette.innerHTML = choixPalette.map((c, i) => {
+      const tete = c.groupe !== groupe ? `<li class="groupe" role="presentation">${e((groupe = c.groupe))}</li>` : "";
+      return `${tete}<li role="option" id="pal-${i}" data-i="${i}" aria-selected="${i === indexPalette}">${c.icone}<span>${e(c.titre)}</span>${c.detail ? `<span class="d">${e(c.detail)}</span>` : ""}</li>`;
+    }).join("") || '<li class="rien" role="presentation">Aucun résultat. Essayez un nom de page ou un indicatif (ex. UAL1579).</li>';
+    champPalette.setAttribute("aria-activedescendant", choixPalette.length ? `pal-${indexPalette}` : "");
+    document.getElementById(`pal-${indexPalette}`)?.scrollIntoView({ block: "nearest" });
+  }
+  function ouvrirPalette() {
+    if (!lireJeton() || !palette.hidden) return;
+    dernierFocus = document.activeElement;
+    palette.hidden = false;
+    champPalette.value = "";
+    indexPalette = 0;
+    rendrePalette();
+    champPalette.focus();
+  }
+  function fermerPalette() {
+    if (palette.hidden) return;
+    palette.hidden = true;
+    dernierFocus?.focus?.();
+  }
+  function executerPalette(i) {
+    const c = choixPalette[i];
+    if (!c) return;
+    fermerPalette();
+    c.faire();
+  }
+  document.getElementById("ouvrir-palette").addEventListener("click", ouvrirPalette);
+  palette.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-fermer]")) return fermerPalette();
+    const o = ev.target.closest('[role="option"]');
+    if (o) executerPalette(+o.dataset.i);
+  });
+  listePalette.addEventListener("mousemove", (ev) => {
+    const o = ev.target.closest('[role="option"]');
+    if (o && +o.dataset.i !== indexPalette) { indexPalette = +o.dataset.i; rendrePalette(); }
+  });
+  champPalette.addEventListener("input", () => { indexPalette = 0; rendrePalette(); });
+  champPalette.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown") { ev.preventDefault(); indexPalette = (indexPalette + 1) % Math.max(1, choixPalette.length); rendrePalette(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); indexPalette = (indexPalette - 1 + choixPalette.length) % Math.max(1, choixPalette.length); rendrePalette(); }
+    else if (ev.key === "Enter") { ev.preventDefault(); executerPalette(indexPalette); }
+    else if (ev.key === "Tab") ev.preventDefault();   // le focus reste dans la boîte de dialogue
+  });
+  addEventListener("keydown", (ev) => {
+    const saisie = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); palette.hidden ? ouvrirPalette() : fermerPalette(); }
+    else if (ev.key === "/" && !saisie && palette.hidden) { ev.preventDefault(); ouvrirPalette(); }
+    else if (ev.key === "Escape") { fermerPalette(); fermerNav(); }
+  });
+
+  // Page de connexion
+  function initConnexion() {
+    const form = document.getElementById("form-connexion");
+    const champLogin = document.getElementById("champ-login");
+    const champMdp = document.getElementById("champ-mdp");
+    const boite = document.getElementById("erreur-connexion");
+    const bouton = document.getElementById("bouton-connexion");
+    const voir = document.getElementById("voir-mdp");
+    const texteBouton = bouton.querySelector("span");
+    const verr = document.getElementById("maj-verr");
+    const montrer = (msg) => {
+      boite.hidden = true;
+      boite.textContent = msg;
+      if (msg) requestAnimationFrame(() => { boite.hidden = false; });   // rejoue la secousse à chaque erreur
+    };
+    voir.addEventListener("click", () => {
+      const visible = champMdp.type === "text";
+      champMdp.type = visible ? "password" : "text";
+      voir.setAttribute("aria-label", visible ? "Afficher le mot de passe" : "Masquer le mot de passe");
+      voir.setAttribute("aria-pressed", String(!visible));
+      champMdp.focus();
+    });
+    // Avertissement « majuscules verrouillées », cause fréquente d'échec
+    const majVerr = (ev) => { if (ev.getModifierState) verr.hidden = !ev.getModifierState("CapsLock"); };
+    champMdp.addEventListener("keydown", majVerr);
+    champMdp.addEventListener("keyup", majVerr);
+    champMdp.addEventListener("blur", () => { verr.hidden = true; });
+    animerCiel();
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (!champLogin.value.trim() || !champMdp.value) { montrer("Saisissez votre identifiant et votre mot de passe."); return; }
+      montrer("");
+      bouton.disabled = true;
+      texteBouton.textContent = "Connexion…";
+      try {
+        const r = await fetch("/api/connexion", {
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ login: champLogin.value.trim(), mot_de_passe: champMdp.value }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Connexion impossible.");
+        sessionStorage.setItem(CLE_JETON, d.jeton);
+        location.hash = "#/vue";
+        location.reload();
+      } catch (err) {
+        montrer(err instanceof TypeError ? "Le serveur ne répond pas." : err.message);
+        champMdp.value = "";
+        champMdp.focus();
+        bouton.disabled = false;
+        texteBouton.textContent = "Se connecter";
+      }
+    });
+    champLogin.focus();
+  }
+
+  // Fond animé de la page de connexion : les grands aéroports américains et des vols qui les relient.
+  // Canvas 2D, arrêté dès que la page est quittée ; image fixe si l'utilisateur limite les animations.
+  function animerCiel() {
+    const toile = document.getElementById("ciel");
+    if (!toile || !toile.getContext) return;
+    const ctx = toile.getContext("2d");
+    const AEROPORTS = [["ATL", 33.64, -84.43], ["LAX", 33.94, -118.41], ["ORD", 41.97, -87.91], ["DFW", 32.9, -97.04], ["DEN", 39.86, -104.67],
+      ["JFK", 40.64, -73.78], ["SFO", 37.62, -122.38], ["SEA", 47.45, -122.31], ["LAS", 36.08, -115.15], ["MCO", 28.43, -81.31],
+      ["MIA", 25.79, -80.29], ["CLT", 35.21, -80.94], ["PHX", 33.43, -112.01], ["IAH", 29.99, -95.34], ["BOS", 42.36, -71.01],
+      ["MSP", 44.88, -93.22], ["DTW", 42.21, -83.35], ["PHL", 39.87, -75.24], ["SLC", 40.79, -111.98], ["SAN", 32.73, -117.19],
+      ["PDX", 45.59, -122.6], ["STL", 38.75, -90.37], ["MSY", 29.99, -90.26], ["AUS", 30.2, -97.67], ["BNA", 36.12, -86.68],
+      ["DCA", 38.85, -77.04], ["TPA", 27.98, -82.53], ["MCI", 39.3, -94.71], ["ABQ", 35.04, -106.61], ["BOI", 43.56, -116.22]];
+    const PRINCIPAUX = new Set(["ATL", "LAX", "ORD", "DFW", "DEN", "JFK", "SFO", "SEA", "MIA"]);
+    let L = 0, H = 0, ratio = 1, pts = [], vols = [], arret = false;
+    const projeter = () => {
+      // Projection simple (équirectangulaire corrigée à 38° N), cadrée dans le haut du panneau, au-dessus du texte
+      const kx = Math.cos((38 * Math.PI) / 180);
+      const xs = AEROPORTS.map((a) => a[2] * kx), ys = AEROPORTS.map((a) => -a[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const texte = document.querySelector(".connexion-accroche");
+      const hautTexte = texte ? texte.getBoundingClientRect().top - toile.getBoundingClientRect().top : H * 0.55;
+      const zoneL = L * 0.84, zoneH = Math.max(120, hautTexte - H * 0.13 - 36);
+      const k = Math.min(zoneL / (x1 - x0), zoneH / (y1 - y0));
+      const ox = L * 0.08 + (zoneL - (x1 - x0) * k) / 2, oy = H * 0.13 + (zoneH - (y1 - y0) * k) / 2;
+      pts = AEROPORTS.map((a, i) => ({ code: a[0], x: ox + (xs[i] - x0) * k, y: oy + (ys[i] - y0) * k }));
+    };
+    const taille = () => {
+      const r = toile.getBoundingClientRect();
+      ratio = Math.min(2, devicePixelRatio || 1);
+      L = r.width; H = r.height;
+      toile.width = Math.round(L * ratio); toile.height = Math.round(H * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      projeter();
+    };
+    const nouveauVol = () => {
+      const a = pts[(Math.random() * pts.length) | 0];
+      let b = a;
+      while (b === a || Math.hypot(b.x - a.x, b.y - a.y) < L * 0.12) b = pts[(Math.random() * pts.length) | 0];
+      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+      // Point de contrôle décalé perpendiculairement : arc de grand cercle stylisé
+      const c = { x: (a.x + b.x) / 2 - (dy / dist) * dist * 0.22, y: (a.y + b.y) / 2 + (dx / dist) * dist * 0.22 };
+      return { a, b, c, t: 0, v: 0.0018 + Math.random() * 0.0022, chaud: Math.random() < 0.18 };
+    };
+    const surArc = (v, t) => {
+      const u = 1 - t;
+      return { x: u * u * v.a.x + 2 * u * t * v.c.x + t * t * v.b.x, y: u * u * v.a.y + 2 * u * t * v.c.y + t * t * v.b.y };
+    };
+    const dessiner = () => {
+      ctx.clearRect(0, 0, L, H);
+      // aéroports
+      pts.forEach((p) => {
+        const grand = PRINCIPAUX.has(p.code);
+        ctx.fillStyle = grand ? "rgba(140,178,255,0.9)" : "rgba(140,178,255,0.45)";
+        ctx.beginPath(); ctx.arc(p.x, p.y, grand ? 2.4 : 1.6, 0, Math.PI * 2); ctx.fill();
+        if (grand) {
+          ctx.fillStyle = "rgba(170,190,225,0.55)";
+          ctx.font = "500 10px 'Geist Mono', ui-monospace, monospace";
+          ctx.fillText(p.code, p.x + 6, p.y + 3.5);
+        }
+      });
+      // vols : arc complet très discret, puis traînée lumineuse derrière l'avion
+      vols.forEach((v) => {
+        const fondu = Math.min(1, v.t * 6, (1 - v.t) * 6);
+        ctx.strokeStyle = `rgba(107,155,255,${0.1 * fondu})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(v.a.x, v.a.y); ctx.quadraticCurveTo(v.c.x, v.c.y, v.b.x, v.b.y); ctx.stroke();
+        const queue = Math.max(0, v.t - 0.16), N = 14;
+        for (let i = 0; i < N; i++) {
+          const t1 = queue + ((v.t - queue) * i) / N, t2 = queue + ((v.t - queue) * (i + 1)) / N;
+          const p1 = surArc(v, t1), p2 = surArc(v, t2);
+          ctx.strokeStyle = v.chaud ? `rgba(242,138,71,${(0.85 * (i + 1) / N) * fondu})` : `rgba(140,178,255,${(0.85 * (i + 1) / N) * fondu})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        const p = surArc(v, v.t);
+        ctx.fillStyle = v.chaud ? `rgba(255,190,150,${fondu})` : `rgba(225,235,255,${fondu})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+      });
+    };
+    const boucle = () => {
+      if (arret || !document.body.classList.contains("non-connecte")) return;
+      vols.forEach((v) => { v.t += v.v; });
+      vols = vols.filter((v) => v.t < 1);
+      while (vols.length < 16) vols.push(nouveauVol());
+      dessiner();
+      requestAnimationFrame(boucle);
+    };
+    taille();
+    addEventListener("resize", () => { taille(); if (mouvementReduit()) dessiner(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) arret = true;
+      else if (arret && !mouvementReduit()) { arret = false; requestAnimationFrame(boucle); }
+    });
+    if (mouvementReduit()) {
+      vols = Array.from({ length: 14 }, () => Object.assign(nouveauVol(), { t: 0.35 + Math.random() * 0.5 }));
+      dessiner();
+    } else {
+      vols = Array.from({ length: 16 }, () => Object.assign(nouveauVol(), { t: Math.random() * 0.9 }));
+      requestAnimationFrame(boucle);
+    }
+  }
+
+  // Démarrage : sans jeton on affiche la connexion ; avec, on lit le profil puis on affiche le portail
+  async function demarrer() {
+    if (!lireJeton()) { initConnexion(); return; }
+    let moi;
+    try { moi = await api("/api/moi"); } catch (_) { return; }   // 401 : api() renvoie déjà vers la connexion
+    ANALYSTE = moi.profil === "analyste";
+    if (ANALYSTE) {
+      PAGES_RESERVEES.forEach((r) => { delete ROUTES[r]; document.querySelector(`.nav a[href="#${r}"]`)?.remove(); });
+      document.body.classList.add("analyste");
+    } else {
+      majAlertes();
+      setInterval(majAlertes, 30000);
+    }
+    // Carte utilisateur en pied de menu : initiale, identifiant, profil, déconnexion
+    document.getElementById("nav-pied").innerHTML = `<div class="utilisateur">
+        <span class="avatar" aria-hidden="true">${e(moi.login.slice(0, 1))}</span>
+        <span class="qui"><b>${e(moi.login)}</b><small>${ANALYSTE ? "Analyste" : "Administrateur"}</small></span>
+        <button type="button" id="deconnexion" aria-label="Se déconnecter" title="Se déconnecter">${ICONE_SORTIE}</button>
+      </div>`;
+    document.getElementById("deconnexion").addEventListener("click", deconnecter);
+    majDirect();
+    setInterval(majDirect, 30000);
+    naviguer();
+  }
+  demarrer();
 })();

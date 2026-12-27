@@ -59,13 +59,21 @@ class Trajectoires:
             F.round("true_track").cast("int").alias("cap"), F.round("vertical_rate_ms", 1).alias("vitesse_verticale_ms"),
             F.col("on_ground").alias("au_sol")).where("lat IS NOT NULL AND lon IS NOT NULL")
 
-    def sql(self, *requetes: str) -> None:
+    def sql(self, *requetes: str, transaction: bool = False) -> None:
+        """Exécute les requêtes ; avec transaction=True, toutes ou aucune (un lecteur ne voit jamais d'état intermédiaire)."""
         jvm = self.spark.sparkContext._jvm
         conn = jvm.java.sql.DriverManager.getConnection(self.jdbc["url"], self.jdbc["user"], self.jdbc["password"])
         try:
+            conn.setAutoCommit(not transaction)
             st = conn.createStatement()
             for r in requetes:
                 st.execute(r)
+            if transaction:
+                conn.commit()
+        except Exception:
+            if transaction:
+                conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -150,8 +158,13 @@ def main() -> int:
                                     "eta_min", "heure_atterrissage_prevue", "predit_a"]].rename(
                         columns={"Reporting_Airline": "compagnie"})
                     sdf = spark.createDataFrame(sortie)
-                    (sdf.write.format("jdbc").options(**jdbc, dbtable="public.eta_live").option("truncate", "true")
+                    # Écriture dans une table de transit, puis remplacement du contenu de eta_live en une seule
+                    # transaction : écrire directement (TRUNCATE puis INSERT) laissait la table vide quelques
+                    # secondes, et le portail affichait alors « 0 avion en approche ».
+                    (sdf.write.format("jdbc").options(**jdbc, dbtable="public.eta_live_transit").option("truncate", "true")
                         .mode("overwrite").save())
+                    suivi.sql("CREATE TABLE IF NOT EXISTS eta_live (LIKE eta_live_transit)")
+                    suivi.sql("DELETE FROM eta_live", "INSERT INTO eta_live SELECT * FROM eta_live_transit", transaction=True)
                     (sdf.withColumn("prediction_date", F.to_date("snapshot_time")).write.format("delta").mode("append")
                         .partitionBy("prediction_date").save(lake_path("gold", "eta_predictions")))
                     M_AVIONS.set(len(sortie))

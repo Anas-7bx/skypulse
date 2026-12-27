@@ -15,10 +15,14 @@ Sources, toutes en lecture seule :
 Lancement : service « portail » de docker-compose.yml -> http://127.0.0.1:8085
 """
 import asyncio
+import base64
 import csv
+import hashlib
+import hmac
 import json
 import math
 import os
+import secrets
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -26,10 +30,11 @@ from pathlib import Path
 
 import httpx
 import psycopg
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
+from pydantic import BaseModel, Field
 
 STATIC = Path(__file__).parent / "static"
 
@@ -73,8 +78,58 @@ CIBLES = {
     "eta_live": ("Prédiction ETA", "Dernier relevé -> ETA des avions en approche, toutes les 60 s", None),
 }
 
-app = FastAPI(title="Portail SkyPulse", docs_url="/api/docs", redoc_url=None)
+app = FastAPI(title="Portail SkyPulse", docs_url=None, redoc_url=None, openapi_url=None)
 _cache: dict[str, tuple[float, object]] = {}
+
+# Authentification : deux comptes (admin, analyste), sans cookie. POST /api/connexion renvoie un jeton signé (HMAC-SHA256,
+# durée limitée) que la page garde en mémoire d'onglet (sessionStorage) et renvoie dans l'en-tête Authorization à chaque appel.
+# « admin » voit tout ; « analyste » n'a ni la page Modèle ni la page Plateforme, et le serveur refuse aussi leurs API.
+# Les mots de passe viennent de .env (PORTAIL_ADMIN_PASSWORD, PORTAIL_ANALYSTE_PASSWORD).
+COMPTES = {
+    "admin": ("admin", os.getenv("PORTAIL_ADMIN_PASSWORD", "")),
+    "analyste": ("analyste", os.getenv("PORTAIL_ANALYSTE_PASSWORD", "")),
+}
+SECRET_JETON = (os.getenv("PORTAIL_SECRET") or secrets.token_hex(32)).encode()   # sans PORTAIL_SECRET : jetons invalidés au redémarrage
+DUREE_JETON = int(os.getenv("PORTAIL_DUREE_SESSION_H", "8")) * 3600
+API_RESERVEES = ("/api/modele", "/api/sante", "/api/airflow", "/api/alertes", "/api/liens")
+_echecs: dict[str, list[float]] = {}   # adresse -> horodatages des échecs récents (limite les essais de mots de passe)
+MAX_ECHECS, FENETRE_ECHECS = 5, 300
+
+
+def _signer(donnees: str) -> str:
+    return hmac.new(SECRET_JETON, donnees.encode(), hashlib.sha256).hexdigest()
+
+
+def creer_jeton(login: str, profil: str) -> str:
+    charge = base64.urlsafe_b64encode(json.dumps({"u": login, "p": profil, "exp": int(time.time()) + DUREE_JETON}).encode()).decode()
+    return f"{charge}.{_signer(charge)}"
+
+
+def lire_jeton(jeton: str) -> dict | None:
+    try:
+        charge, signature = jeton.rsplit(".", 1)
+        if not hmac.compare_digest(signature, _signer(charge)):
+            return None
+        infos = json.loads(base64.urlsafe_b64decode(charge))
+        return infos if infos["exp"] > time.time() and infos["p"] in COMPTES else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+@app.middleware("http")
+async def controle_acces(request: Request, call_next):
+    """Toute l'API exige un jeton valide (sauf la connexion) ; l'analyste est refusé sur les API réservées."""
+    chemin = request.url.path
+    # L'espace voyageur est public : il n'expose que des statistiques BTS agrégées (aucune donnée temps réel, aucun outil)
+    if chemin.startswith("/api/") and chemin != "/api/connexion" and not chemin.startswith("/api/voyageur/"):
+        entete = request.headers.get("authorization", "")
+        infos = lire_jeton(entete[7:]) if entete.startswith("Bearer ") else None
+        if infos is None:
+            return JSONResponse({"detail": "Authentification requise"}, status_code=401)
+        if infos["p"] == "analyste" and chemin.startswith(API_RESERVEES):
+            return JSONResponse({"detail": "Non disponible pour le profil analyste"}, status_code=403)
+        request.state.utilisateur = infos
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -119,6 +174,40 @@ def filtre_periode(annee: int | None, mois: int | None, prefixe: str = "") -> st
 @app.get("/", include_in_schema=False)
 def accueil():
     return FileResponse(STATIC / "index.html")
+
+
+class Identifiants(BaseModel):
+    login: str = Field(max_length=64)
+    mot_de_passe: str = Field(max_length=256)
+
+
+@app.post("/api/connexion")
+async def connexion(identifiants: Identifiants, request: Request):
+    ip = request.client.host if request.client else "?"
+    maintenant = time.time()
+    recents = [t for t in _echecs.get(ip, []) if maintenant - t < FENETRE_ECHECS]
+    if len(recents) >= MAX_ECHECS:
+        raise HTTPException(429, "Trop de tentatives : réessayez dans quelques minutes.")
+    compte = COMPTES.get(identifiants.login.strip().lower())
+    attendu = compte[1] if compte else ""
+    # comparaison à temps constant, y compris quand le compte n'existe pas ou n'a pas de mot de passe défini
+    valide = secrets.compare_digest(identifiants.mot_de_passe.encode(), (attendu or secrets.token_hex(8)).encode()) and bool(attendu)
+    if not (compte and valide):
+        _echecs[ip] = recents + [maintenant]
+        await asyncio.sleep(1)
+        raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
+    _echecs.pop(ip, None)
+    return {"jeton": creer_jeton(compte[0], compte[0]), "profil": compte[0], "expire_dans_s": DUREE_JETON}
+
+
+@app.get("/api/moi")
+def moi(request: Request):
+    return {"login": request.state.utilisateur["u"], "profil": request.state.utilisateur["p"]}
+
+
+@app.get("/healthz", include_in_schema=False)
+def sante_portail():
+    return {"ok": True}
 
 
 @app.get("/api/liens")
@@ -202,6 +291,86 @@ def retards(annee: int | None = Query(None, ge=2023, le=2024), mois: int | None 
     return en_cache(f"retards:{annee}:{mois}:{compagnie}", 600, calcul)
 
 
+# ---------------------------------------------------------------- espace voyageur (public, sans compte)
+# Statistiques historiques BTS 2023-2024 (vols intérieurs américains), lues dans les tables Gold existantes.
+# Par route : kpi_route_monthly. Heure, jour et compagnie : niveau national (les tables Gold ne croisent pas route x heure).
+# Ce n'est pas une prédiction : le modèle dépend surtout du retard du vol précédent, inconnu au moment de réserver.
+VOLS_MIN_ROUTE = 100   # en dessous (sur 2 ans), la route n'est pas proposée : trop peu de vols pour une moyenne fiable
+TRANCHES_HORAIRES = [("Nuit", "0-5 h", 0, 5), ("Tôt le matin", "5-9 h", 5, 9), ("Matin", "9-12 h", 9, 12),
+                     ("Début d'après-midi", "12-15 h", 12, 15), ("Fin d'après-midi", "15-18 h", 15, 18),
+                     ("Soirée", "18-21 h", 18, 21), ("Fin de soirée", "21-24 h", 21, 24)]
+NOMS_JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+
+
+@app.get("/voyageur", include_in_schema=False)
+def page_voyageur():
+    return FileResponse(STATIC / "voyageur.html")
+
+
+@app.get("/api/voyageur/aeroports")
+def voyageur_aeroports():
+    def calcul():
+        aeroports = gold('''SELECT "Origin" AS code, MAX(airport_name) AS nom, MAX(city) AS ville
+                            FROM kpi_airport_monthly GROUP BY 1 ORDER BY 3, 1''')
+        routes = gold('''SELECT "Origin" AS o, "Dest" AS d FROM kpi_route_monthly GROUP BY 1, 2
+                         HAVING SUM(vols) >= %(m)s ORDER BY 1, SUM(vols) DESC''', {"m": VOLS_MIN_ROUTE})
+        destinations: dict[str, list[str]] = {}
+        for r in routes:
+            destinations.setdefault(r["o"], []).append(r["d"])
+        return {"aeroports": [a | {"destinations": destinations.get(a["code"], [])} for a in aeroports],
+                "vols_min_route": VOLS_MIN_ROUTE}
+    return en_cache("voyageur:aeroports", 3600, calcul)
+
+
+def _taux(lignes: list[dict]) -> dict:
+    """Agrège des lignes (vols, operes, retards, minutes, annulations) en taux pondérés."""
+    vols = sum(l["vols"] or 0 for l in lignes)
+    operes = sum(l["operes"] or 0 for l in lignes)
+    retards = sum(l["retards"] or 0 for l in lignes)
+    minutes = sum(l["minutes"] or 0 for l in lignes)
+    annulations = sum(l["annulations"] or 0 for l in lignes)
+    return {"vols": vols, "taux": retards / operes if operes else None, "retard_moyen": minutes / operes if operes else None,
+            "taux_annulation": annulations / vols if vols else None}
+
+
+SOMMES = '''SUM(vols)::int AS vols, SUM(vols_operes)::int AS operes, SUM(vols_retard)::int AS retards,
+            SUM(retard_moyen_min * vols_operes)::float AS minutes, SUM(annulations)::int AS annulations'''
+
+
+@app.get("/api/voyageur/route")
+def voyageur_route(origine: str = Query(..., pattern=r"^[A-Z]{3}$"), destination: str = Query(..., pattern=r"^[A-Z]{3}$"),
+                   mois: int | None = Query(None, ge=1, le=12)):
+    def calcul():
+        prm = {"o": origine, "d": destination, "mois": mois}
+        periode = '"Month" = %(mois)s' if mois else "TRUE"
+        par_mois = gold(f'''SELECT "Month" AS mois, {SOMMES} FROM kpi_route_monthly
+                            WHERE "Origin" = %(o)s AND "Dest" = %(d)s GROUP BY 1 ORDER BY 1''', prm)
+        if not par_mois:
+            raise HTTPException(404, "Aucun vol direct observé sur cette route en 2023-2024.")
+        route = _taux(par_mois)
+        route_mois = _taux([l for l in par_mois if l["mois"] == mois]) if mois else None
+        national = _taux(gold(f"SELECT {SOMMES} FROM kpi_carrier_monthly WHERE {periode}", prm))
+        depart = _taux(gold(f'SELECT {SOMMES} FROM kpi_airport_monthly WHERE "Origin" = %(o)s AND {periode}', prm))
+        arrivee = _taux(gold(f'SELECT {SOMMES} FROM kpi_airport_monthly WHERE "Origin" = %(d)s AND {periode}', prm))
+        heures = gold(f"SELECT heure_depart AS heure, {SOMMES} FROM kpi_weekday_hour WHERE {periode} GROUP BY 1", prm)
+        jours = gold(f'SELECT "DayOfWeek" AS jour, {SOMMES} FROM kpi_weekday_hour WHERE {periode} GROUP BY 1 ORDER BY 1', prm)
+        compagnies = gold(f'''SELECT "Reporting_Airline" AS code, MAX(carrier_name) AS nom, {SOMMES}
+                              FROM kpi_carrier_monthly WHERE {periode} GROUP BY 1''', prm)
+        noms = {a["code"]: a for a in voyageur_aeroports()["aeroports"]}
+        return {
+            "origine": noms.get(origine, {"code": origine}), "destination": noms.get(destination, {"code": destination}),
+            "mois": mois, "route": route, "route_mois": route_mois, "national": national,
+            "aeroport_depart": depart, "aeroport_arrivee": arrivee,
+            "par_mois": [{"mois": l["mois"]} | _taux([l]) for l in par_mois],
+            "tranches": [{"nom": n, "heures": h} | _taux([l for l in heures if debut <= l["heure"] < fin])
+                         for n, h, debut, fin in TRANCHES_HORAIRES],
+            "jours": [{"nom": NOMS_JOURS[l["jour"] - 1]} | _taux([l]) for l in jours],
+            "compagnies": sorted(({"code": c["code"], "nom": c["nom"]} | _taux([c]) for c in compagnies if c["vols"]),
+                                 key=lambda c: c["taux"] if c["taux"] is not None else 1),
+        }
+    return en_cache(f"voyageur:{origine}:{destination}:{mois}", 3600, calcul)
+
+
 @app.get("/api/predictions")
 def predictions():
     def calcul():
@@ -276,6 +445,48 @@ def modele():
     return en_cache("modele", 120, calcul)
 
 
+@app.get("/api/modele/derive/{feature}")
+def derive_detail(feature: str):
+    """
+    Détail de la dérive d'une variable (bouton « Voir détail ») : répartition par tranche à l'entraînement
+    et sur les 7 derniers jours, contribution de chaque tranche au PSI, historique du PSI par lot.
+    Le détail par tranche vient de la colonne drift_metrics.detail (écrite par predict_upcoming_flights.py) ;
+    pour un lot plus ancien, on ne montre que la répartition d'entraînement (reference.json dans MLflow).
+    """
+    def calcul():
+        historique = gold('''SELECT prediction_time AS lot, psi, alerte FROM drift_metrics
+                             WHERE feature = %(f)s ORDER BY prediction_time''', {"f": feature})
+        if not historique:
+            raise HTTPException(404, f"Variable inconnue dans le suivi de dérive : {feature}")
+        try:
+            ligne = gold('''SELECT feature, type, psi, alerte, prediction_time AS lot, detail FROM drift_metrics
+                            WHERE feature = %(f)s AND prediction_time = (SELECT MAX(prediction_time) FROM drift_metrics)''',
+                         {"f": feature})
+        except HTTPException:   # colonne « detail » absente : table écrite avant cette version du job
+            ligne = gold('''SELECT feature, type, psi, alerte, prediction_time AS lot, NULL AS detail FROM drift_metrics
+                            WHERE feature = %(f)s AND prediction_time = (SELECT MAX(prediction_time) FROM drift_metrics)''',
+                         {"f": feature})
+        if not ligne:
+            raise HTTPException(404, f"{feature} absente du dernier lot")
+        r = ligne[0]
+        detail = json.loads(r["detail"]) if r.get("detail") else None
+        reference = None
+        if detail is None:
+            # Repli : répartition d'entraînement seule, lue dans les artefacts du modèle en production
+            try:
+                with _mlflow() as db:
+                    run = db.execute('''SELECT v.run_id FROM model_versions v JOIN registered_model_aliases a
+                                        ON a.name = v.name AND a.version = v.version
+                                        WHERE v.name = ? AND a.alias = ?''', (MODELE, ALIAS)).fetchone()
+                fichier = MLFLOW_ARTIFACTS / run["run_id"] / "artifacts" / "model_infos" / "reference.json"
+                reference = json.loads(fichier.read_text()).get(feature)
+            except (HTTPException, TypeError, OSError, ValueError):
+                reference = None
+        return {"feature": r["feature"], "type": r["type"], "psi": r["psi"], "alerte": r["alerte"], "lot": r["lot"],
+                "seuil": 0.25, "detail": detail, "reference": reference, "historique": historique}
+    return en_cache(f"derive:{feature}", 120, calcul)
+
+
 @app.get("/api/arrivees")
 def arrivees():
     """Prototype ETA : avions en approche (gold.eta_live, écrit par predict_eta_live.py) et modèle (MLflow skypulse_eta)."""
@@ -324,9 +535,15 @@ def suivi():
     def calcul():
         try:
             lignes = gold('''SELECT t.icao24, t.callsign, t.compagnie, t.lat, t.lon, t.altitude_m, t.vitesse_kmh, t.cap,
-                                    t.vitesse_verticale_ms, t.au_sol, t.snapshot_time, e.aeroport, e.eta_min
+                                    t.vitesse_verticale_ms, t.au_sol, t.snapshot_time, e.aeroport,
+                                    -- ETA du dernier relevé traité (calcul ~1 min, donc souvent le relevé précédent),
+                                    -- diminuée du temps écoulé depuis ce relevé
+                                    -- (CASE : GREATEST ignore les NULL et renverrait 0 pour les avions sans ETA)
+                                    CASE WHEN e.eta_min IS NOT NULL THEN GREATEST(e.eta_min
+                                         - EXTRACT(EPOCH FROM (t.snapshot_time - e.snapshot_time)) / 60.0, 0) END AS eta_min
                              FROM trajectoires t
-                             LEFT JOIN eta_live e ON e.icao24 = t.icao24 AND e.snapshot_time = t.snapshot_time
+                             LEFT JOIN eta_live e ON e.icao24 = t.icao24
+                                  AND e.snapshot_time BETWEEN t.snapshot_time - INTERVAL '5 minutes' AND t.snapshot_time
                              WHERE t.snapshot_time = (SELECT MAX(snapshot_time) FROM trajectoires)''')
         except HTTPException:
             lignes = []

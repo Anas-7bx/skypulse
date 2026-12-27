@@ -47,6 +47,10 @@ def build_spark(app_name: str, packages: list | None = None, configs: dict | Non
         # Les heures BTS sont locales à chaque aéroport : en UTC, Spark les garde telles
         # quelles, sans les décaler selon le fuseau horaire du PC.
         .config("spark.sql.session.timeZone", "UTC")
+        # Le JVM doit aussi être en UTC : sinon l'écriture JDBC (Postgres) décale les timestamps du
+        # fuseau du PC (ex. Windows « Casablanca » = UTC+1 pour Java en hiver).
+        .config("spark.driver.extraJavaOptions", "-Duser.timezone=UTC")
+        .config("spark.executor.extraJavaOptions", "-Duser.timezone=UTC")
     )
     for cle, valeur in (configs or {}).items():
         builder = builder.config(cle, valeur)
